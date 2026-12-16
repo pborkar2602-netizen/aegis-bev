@@ -1,0 +1,22 @@
+name: ROS2 Humble C++17 Node CI
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+
+jobs:
+  ros2-humble-build:
+    runs-on: ubuntu-latest
+    container:
+      image: ros:humble-ros-base
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build aegis_bev_ros composable node with colcon
+        run: |
+          source /opt/ros/humble/setup.bash
+          cd ros2_ws
+          colcon build --packages-select aegis_bev_ros --cmake-args -DCMAKE_BUILD_TYPE=Release
+          colcon test --packages-select aegis_bev_ros --event-handlers console_direct+

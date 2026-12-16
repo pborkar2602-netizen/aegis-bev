@@ -1,0 +1,15 @@
+{
+  "id": "<KAGGLE_USERNAME>/aegis-bev-01-subt-mrs-prep",
+  "title": "aegis-bev-01-subt-mrs-prep",
+  "code_file": "prepare_subt_mrs.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": "true",
+  "enable_gpu": "false",
+  "enable_tpu": "false",
+  "enable_internet": "true",
+  "dataset_sources": ["prajwaloo1/aegis-bev-src"],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}

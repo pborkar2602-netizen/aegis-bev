@@ -1,0 +1,21 @@
+{
+  "id": "prajwaloo1/aegis-bev-09-phase4-multiseed",
+  "title": "Aegis-BEV 09 Phase4 Multiseed",
+  "code_file": "phase4_multiseed.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": false,
+  "dataset_sources": [
+    "prajwaloo1/aegis-bev-src",
+    "prajwaloo1/aegis-bev-weights"
+  ],
+  "competition_sources": [],
+  "kernel_sources": [
+    "prajwaloo1/aegis-bev-01-subt-mrs-prep",
+    "prajwaloo1/aegis-bev-05-phase2-se3-ekf"
+  ],
+  "model_sources": []
+}

@@ -1,0 +1,15 @@
+{
+  "id": "<KAGGLE_USERNAME>/aegis-bev-03-cuda-trt-smoke",
+  "title": "aegis-bev-03-cuda-trt-smoke",
+  "code_file": "run_smoke.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": "true",
+  "enable_gpu": "true",
+  "enable_tpu": "false",
+  "enable_internet": "false",
+  "dataset_sources": ["prajwaloo1/aegis-bev-src"],
+  "competition_sources": [],
+  "kernel_sources": ["prajwaloo1/aegis-bev-00b-fetch-trt-sdk"],
+  "model_sources": []
+}

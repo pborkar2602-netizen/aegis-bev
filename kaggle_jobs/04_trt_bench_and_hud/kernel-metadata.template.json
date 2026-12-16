@@ -1,0 +1,19 @@
+{
+  "id": "<KAGGLE_USERNAME>/aegis-bev-04-trt-bench-hud",
+  "title": "aegis-bev-04-trt-bench-hud",
+  "code_file": "build_and_bench_trt.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": "true",
+  "enable_gpu": "true",
+  "enable_tpu": "false",
+  "enable_internet": "false",
+  "dataset_sources": ["prajwaloo1/aegis-bev-src"],
+  "competition_sources": [],
+  "kernel_sources": [
+    "prajwaloo1/aegis-bev-00b-fetch-trt-sdk",
+    "prajwaloo1/aegis-bev-01-subt-mrs-prep",
+    "prajwaloo1/aegis-bev-02-train-ddp-t4x2"
+  ],
+  "model_sources": []
+}

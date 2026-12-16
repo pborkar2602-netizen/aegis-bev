@@ -1,0 +1,41 @@
+# Python / Virtualenv
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+
+# C++ / CUDA / TensorRT Build Artifacts
+cmake-build-*/
+build_cuda/
+*.so
+*.dll
+*.dylib
+*.o
+*.obj
+*.exp
+*.lib
+*.engine
+*.plan
+*.onnx
+
+# Datasets, Checkpoints & Profiling Outputs
+data/
+checkpoints/
+wandb/
+outputs/
+*.npz
+*.pt
+*.pth
+*.mp4
+!docs/assets/*.mp4
+*.las
+*.pcd
+*.bag
+
+# Credentials & Generated Job Metadata (NEVER commit)
+kaggle.json
+.env
+kaggle_jobs/**/kernel-metadata.json

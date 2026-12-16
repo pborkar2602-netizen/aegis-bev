@@ -1,0 +1,28 @@
+name: CPU Math & FP16 Stability CI
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+
+jobs:
+  pytest-cpu:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install CPU PyTorch & test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple torch torchvision numpy scipy pytest onnx
+          pip install --no-build-isolation --no-deps -e .
+
+      - name: Run SE(3) Jacobians, IMU deskewing & FP16 stress suite
+        run: pytest -v

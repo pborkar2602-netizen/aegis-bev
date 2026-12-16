@@ -1,0 +1,23 @@
+{
+  "id": "prajwaloo1/aegis-bev-08-phase-4-kitti-bev-a-planner",
+  "title": "Aegis-BEV 08 Phase 4 KITTI & BEV A* Planner",
+  "code_file": "phase4_kitti_and_planner.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": false,
+  "dataset_sources": [
+    "prajwaloo1/aegis-bev-src",
+    "prajwaloo1/aegis-bev-weights",
+    "hocop1/kitti-odometry",
+    "dipangsu/kitti-odometry-velodyne"
+  ],
+  "competition_sources": [],
+  "kernel_sources": [
+    "prajwaloo1/aegis-bev-01-subt-mrs-prep",
+    "prajwaloo1/aegis-bev-05-phase2-se3-ekf"
+  ],
+  "model_sources": []
+}

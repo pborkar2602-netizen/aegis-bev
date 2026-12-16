@@ -1,0 +1,15 @@
+{
+  "id": "<KAGGLE_USERNAME>/aegis-bev-00-container-probe",
+  "title": "aegis-bev-00-container-probe",
+  "code_file": "probe_env.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": "true",
+  "enable_gpu": "false",
+  "enable_tpu": "false",
+  "enable_internet": "true",
+  "dataset_sources": [],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}

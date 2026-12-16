@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aegis-BEV | Self-Calibrating 3D BEV Perception &amp; TensorRT 10.9 Runtime</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --panel: #131a26;
+      --panel2: #192233;
+      --border: #27344a;
+      --text: #e6edf7;
+      --muted: #93a4bd;
+      --accent: #38bdf8;
+      --green: #34d399;
+      --amber: #fbbf24;
+      --red: #f87171;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: var(--sans); background: var(--bg); color: var(--text);
+      line-height: 1.55;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .wrap { max-width: 1220px; margin: 0 auto; padding: 28px 20px 64px; }
+    header {
+      border-bottom: 1px solid var(--border); padding-bottom: 24px; margin-bottom: 28px;
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .badge {
+      font-family: var(--mono); font-size: 12px; padding: 4px 10px; border-radius: 999px;
+      background: var(--panel2); border: 1px solid var(--border); color: var(--accent);
+    }
+    h1 { font-size: 2.1rem; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { color: var(--muted); max-width: 880px; font-size: 1.03rem; margin: 0; }
+    .kpi-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px; margin: 24px 0 32px;
+    }
+    .kpi {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+      padding: 16px 18px;
+    }
+    .kpi .val { font-family: var(--mono); font-size: 1.45rem; font-weight: 700; color: var(--green); }
+    .kpi .lbl { font-size: 0.85rem; color: var(--muted); margin-top: 4px; }
+    section { margin-bottom: 36px; }
+    h2 { font-size: 1.35rem; margin: 0 0 14px; border-left: 3px solid var(--accent); padding-left: 10px; }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 20px;
+    }
+    .sandbox-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 20px; }
+    @media (max-width: 900px) { .sandbox-grid { grid-template-columns: 1fr; } }
+    canvas { width: 100%; background: #070a10; border: 1px solid var(--border); border-radius: 10px; display: block; }
+    .ctrl { margin-bottom: 12px; }
+    .ctrl label { display: flex; justify-content: space-between; font-size: 0.88rem; color: var(--muted); margin-bottom: 4px; }
+    .ctrl input[type="range"] { width: 100%; accent-color: var(--accent); }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+    button {
+      cursor: pointer; font-family: var(--mono); font-size: 0.82rem; padding: 8px 12px;
+      border-radius: 8px; border: 1px solid var(--border); background: var(--panel2); color: var(--text);
+    }
+    button:hover { border-color: var(--accent); }
+    button.primary { background: #0ea5e9; color: #04111d; font-weight: 700; border-color: #0ea5e9; }
+    button.danger.active { background: var(--red); color: #190404; font-weight: 700; border-color: var(--red); }
+    button.amber.active { background: var(--amber); color: #1f1402; font-weight: 700; border-color: var(--amber); }
+    .meter-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+    .meter { background: var(--panel2); padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); }
+    .meter .m-lbl { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+    .meter .m-val { font-family: var(--mono); font-size: 13px; font-weight: 700; margin-top: 2px; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .tab-btn.active { background: var(--accent); color: #04111d; font-weight: 700; border-color: var(--accent); }
+    table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 0.82rem; }
+    th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { color: var(--muted); font-weight: 600; background: var(--panel2); }
+    tr:hover td { background: rgba(56, 189, 248, 0.05); }
+    .good { color: var(--green); font-weight: 700; }
+    .warn { color: var(--amber); }
+    .bad { color: var(--red); }
+    video { width: 100%; border-radius: 10px; border: 1px solid var(--border); background: #000; }
+    .two-col { display: grid; grid-template-columns: 1.25fr 1fr; gap: 20px; }
+    @media (max-width: 900px) { .two-col { grid-template-columns: 1fr; } }
+    .note { font-size: 0.86rem; color: var(--muted); margin-top: 10px; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="badge-row">
+      <span class="badge">TensorRT 10.9 IPluginV3</span>
+      <span class="badge">CUDA sm_75</span>
+      <span class="badge">Float64 SE(3) Lie-EKF (3.55e-15 parity)</span>
+      <span class="badge">SubT-MRS UGV + Spot</span>
+      <span class="badge">KITTI Odometry Seq 00</span>
+    </div>
+    <h1>Aegis-BEV: Self-Calibrating 3D Camera–LiDAR–IMU BEV Perception</h1>
+    <p class="subtitle">
+      Observability-gated 6-DoF Lie-Group $SE(3)$ extrinsic self-calibration fused with precision-weighted BEV perception inside a single bare-metal CUDA &amp; TensorRT 10.9 runtime. Verified across real SubT-MRS multi-robot tunnels, 3 random seeds, and KITTI Odometry.
+    </p>
+  </header>
+
+  <div class="kpi-grid">
+    <div class="kpi"><div class="val">7.52 ms / 6.40 ms</div><div class="lbl">T4 C++ E2E p50 (FP16 132.9 FPS / INT8 156.3 FPS)</div></div>
+    <div class="kpi"><div class="val">0.0000°</div><div class="lbl">C++ Total Camera Blackout Drift (Fisher Gate K = 0)</div></div>
+    <div class="kpi"><div class="val">0.5306 ± 0.0035</div><div class="lbl">3-Seed Clean Occupancy IoU (0.5104 ± 0.0036 Chaos)</div></div>
+    <div class="kpi"><div class="val">0.046° / 0.114 cm</div><div class="lbl">3-Seed Clean SE(3) Error (600 held-out frames)</div></div>
+    <div class="kpi"><div class="val">3.68 cm</div><div class="lbl">KITTI Seq 00 Trans Error (±5°/0.1m, beats CalibNet 4.34)</div></div>
+  </div>
+
+  <section>
+    <h2>1. Live Interactive Sandbox: "Break the Robot" SE(3) &amp; Blackout Gate</h2>
+    <div class="card sandbox-grid">
+      <div>
+        <canvas id="sandboxCanvas" width="640" height="360"></canvas>
+        <p class="note">
+          Live browser simulation of the C++ <code>Se3LieGroupEkf</code> + <code>compute_visual_grad_energy_f32</code> gate. Green wireframe = true tunnel edges; cyan points = LiDAR projected via live <code>T_cam_from_lidar</code>. Inject a physical mount knock or kill the camera to watch the filter lock vs. ungated drift.
+        </p>
+      </div>
+      <div>
+        <div class="ctrl">
+          <label><span>Knock Magnitude (Rotation)</span><strong id="lblRot">3.5°</strong></label>
+          <input id="slRot" type="range" min="0.5" max="5.0" step="0.5" value="3.5" />
+        </div>
+        <div class="ctrl">
+          <label><span>Knock Magnitude (Translation)</span><strong id="lblTrans">7.0 cm</strong></label>
+          <input id="slTrans" type="range" min="1" max="10" step="1" value="7" />
+        </div>
+        <div class="ctrl">
+          <label><span>Visual Contrast g_vis (Fisher Proxy)</span><strong id="lblGvis">0.0480</strong></label>
+          <input id="slGvis" type="range" min="0" max="0.06" step="0.001" value="0.048" />
+        </div>
+        <div class="btn-row">
+          <button class="primary" id="btnKnock">Inject Physical Knock</button>
+          <button class="danger" id="btnBlackout">Kill Camera (Blackout)</button>
+          <button class="amber" id="btnSmoke">Toggle Heavy Smoke</button>
+          <button id="btnReset">Reset Calibrated</button>
+        </div>
+        <div class="meter-grid">
+          <div class="meter"><div class="m-lbl">EKF Rot Error</div><div class="m-val good" id="mEkfRot">0.00°</div></div>
+          <div class="meter"><div class="m-lbl">Ungated Rot Error</div><div class="m-val warn" id="mUngRot">0.00°</div></div>
+          <div class="meter"><div class="m-lbl">Gate Status</div><div class="m-val" id="mGate">ACTIVE</div></div>
+          <div class="meter"><div class="m-lbl">Kalman Gain K_rot</div><div class="m-val" id="mK">0.250</div></div>
+          <div class="meter"><div class="m-lbl">Prior P_rot (deg²)</div><div class="m-val" id="mP">0.250</div></div>
+          <div class="meter"><div class="m-lbl">Mahalanobis χ²</div><div class="m-val" id="mChi2">0.00</div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>2. Real Held-Out SubT-MRS Trajectory Explorer (5 Zero-Oracle Scenarios)</h2>
+    <div class="card">
+      <div class="tabs" id="scenTabs"></div>
+      <div class="two-col">
+        <div><canvas id="curveCanvas" width="620" height="300"></canvas></div>
+        <div><canvas id="gainCanvas" width="460" height="300"></canvas></div>
+      </div>
+      <p class="note" id="scenNote"></p>
+    </div>
+  </section>
+
+  <section>
+    <h2>3. Verified Quantitative Benchmarks (Phases 1–4)</h2>
+    <div class="card">
+      <div class="tabs" id="tableTabs">
+        <button class="tab-btn active" data-tab="ablation">6-Model 5-Regime Ablation</button>
+        <button class="tab-btn" data-tab="multiseed">3-Seed Mean ± Std</button>
+        <button class="tab-btn" data-tab="kitti">KITTI Seq 00 vs SOTA</button>
+        <button class="tab-btn" data-tab="trt">C++ TensorRT 10.9 (T4)</button>
+        <button class="tab-btn" data-tab="astar">BEV A* Planner</button>
+      </div>
+      <div id="tableHost" style="overflow-x:auto;"></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>4. T4 Real-Time Chaos HUD &amp; Perfetto GPU Kernel Trace</h2>
+    <div class="card two-col">
+      <div>
+        <video controls preload="metadata" src="assets/chaos_hud_demo.mp4"></video>
+        <p class="note">Real held-out SubT-MRS evaluation rollout (`chaos_hud_demo.mp4`) rendered from TensorRT FP16 inference.</p>
+      </div>
+      <div>
+        <h3 style="margin-top:0">Inspect Every CUDA Kernel Down to the Microsecond</h3>
+        <p class="note">
+          Download the real T4 Chrome/Perfetto trace captured by <code>aegis_trt_v2_ekf_bench</code> (`v3`, 1,800 frames) and drop it into <a href="https://ui.perfetto.dev" target="_blank" rel="noopener">ui.perfetto.dev</a> to inspect <code>imu_deskew</code>, <code>trt_infer</code> (`BevScatterPluginV3`), and <code>lie_ekf</code> (`0.618 ms` incl. gradient gate).
+        </p>
+        <div class="btn-row">
+          <a href="assets/perfetto_trace_v2.json" download="aegis_bev_perfetto_trace_v2.json">
+            <button class="primary" type="button">Download perfetto_trace_v2.json (83 KB)</button>
+          </a>
+        </div>
+        <pre style="background:#070a10;padding:12px;border-radius:8px;border:1px solid var(--border);font-family:var(--mono);font-size:12px;overflow-x:auto;color:#93c5fd;"># 10-second local C++ Lie-EKF + Python parity check:
+pytest -q tests/test_phase2_ekf_se3.py -k "not smoke"
+pytest -q tests/test_phase4_planner_and_kitti.py</pre>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script src="data.js"></script>
+<script>
+const D = window.AEGIS_DATA;
+
+// ---------- 1. Live Interactive SE(3) Lie-EKF Sandbox ----------
+(() => {
+  const cv = document.getElementById("sandboxCanvas");
+  const ctx = cv.getContext("2d");
+  const slRot = document.getElementById("slRot");
+  const slTrans = document.getElementById("slTrans");
+  const slGvis = document.getElementById("slGvis");
+  const btnKnock = document.getElementById("btnKnock");
+  const btnBlack = document.getElementById("btnBlackout");
+  const btnSmoke = document.getElementById("btnSmoke");
+  const btnReset = document.getElementById("btnReset");
+
+  let blackout = false, smoke = false;
+  let ekfRot = 0.0, ekfTrans = 0.0, ungRot = 0.0, P = 0.25, K = 0.25, chi2 = 0.0;
+  let phase = 0.0;
+
+  // Synthetic tunnel 3D wireframe points
+  const pts = [];
+  for (let z = 3; z <= 18; z += 1.0) {
+    for (let x = -1.6; x <= 1.6; x += 0.4) {
+      pts.push([x, 0.9, z]); // floor
+      if (Math.abs(x) > 1.3) { pts.push([x, 0.2, z]); pts.push([x, -0.6, z]); }
+    }
+  }
+
+  function updateLabels() {
+    document.getElementById("lblRot").textContent = parseFloat(slRot.value).toFixed(1) + "°";
+    document.getElementById("lblTrans").textContent = slTrans.value + " cm";
+    const g = blackout ? 0.0 : (smoke ? 0.004 : parseFloat(slGvis.value));
+    document.getElementById("lblGvis").textContent = g.toFixed(4);
+  }
+  [slRot, slTrans, slGvis].forEach(el => el.addEventListener("input", updateLabels));
+
+  btnKnock.onclick = () => {
+    const r = parseFloat(slRot.value), t = parseFloat(slTrans.value);
+    ekfRot = r; ekfTrans = t; ungRot = r;
+  };
+  btnBlack.onclick = () => {
+    blackout = !blackout;
+    if (blackout) smoke = false;
+    btnBlack.classList.toggle("active", blackout);
+    btnSmoke.classList.toggle("active", smoke);
+    updateLabels();
+  };
+  btnSmoke.onclick = () => {
+    smoke = !smoke;
+    if (smoke) blackout = false;
+    btnSmoke.classList.toggle("active", smoke);
+    btnBlack.classList.toggle("active", blackout);
+    updateLabels();
+  };
+  btnReset.onclick = () => {
+    blackout = false; smoke = false;
+    ekfRot = 0; ekfTrans = 0; ungRot = 0; P = 0.25; K = 0.25; chi2 = 0;
+    btnBlack.classList.remove("active"); btnSmoke.classList.remove("active");
+    updateLabels();
+  };
+
+  function tick() {
+    phase += 0.04;
+    const g = blackout ? 0.0 : (smoke ? 0.004 : parseFloat(slGvis.value));
+    const Q = 0.0225;
+    let gateText = "ACTIVE";
+    if (g < 1e-4) {
+      K = 0.0; chi2 = 0.0; P = Math.min(10.0, P + Q);
+      // Blackout: EKF frozen (0.0000 drift), ungated hallucinates small random walk
+      ungRot = Math.min(5.0, ungRot + 0.03 * (0.6 + 0.4 * Math.sin(phase * 1.7)));
+      gateText = "LOCKED (K=0)";
+    } else {
+      let R = 0.015;
+      if (g < 0.015) {
+        R = Math.min(400.0, R * Math.pow(0.015 / g, 2));
+        gateText = "DAMPED (SMOKE)";
+      }
+      const P_pred = P + Q;
+      chi2 = (ekfRot * ekfRot) / Math.max(P_pred + R, 1e-6);
+      let P_eff = P_pred;
+      if (chi2 > 16.81 && g >= 0.015) { P_eff = Math.max(P_pred, 9.0); gateText = "χ² SHOCK!"; }
+      K = P_eff / (P_eff + R);
+      const measNoise = (g < 0.015 ? 0.12 : 0.03) * Math.sin(phase * 2.1);
+      ekfRot = Math.max(0.04, ekfRot * (1.0 - K) + Math.abs(measNoise) * K);
+      ekfTrans = Math.max(0.12, ekfTrans * (1.0 - K));
+      P = Math.max(0.01, (1 - K) * P_eff);
+      ungRot = Math.max(0.09, ungRot * 0.80 + (g < 0.015 ? 0.08 : 0.015));
+    }
+
+    document.getElementById("mEkfRot").textContent = ekfRot.toFixed(2) + "°";
+    document.getElementById("mUngRot").textContent = ungRot.toFixed(2) + "°";
+    document.getElementById("mGate").textContent = gateText;
+    document.getElementById("mGate").style.color = blackout ? "var(--accent)" : (gateText.includes("SHOCK") ? "var(--red)" : "var(--green)");
+    document.getElementById("mK").textContent = K.toFixed(3);
+    document.getElementById("mP").textContent = P.toFixed(3);
+    document.getElementById("mChi2").textContent = chi2.toFixed(2);
+
+    // Draw tunnel projection
+    ctx.fillStyle = blackout ? "#020305" : "#070b12";
+    ctx.fillRect(0, 0, cv.width, cv.height);
+    if (smoke && !blackout) {
+      const grad = ctx.createRadialGradient(cv.width * 0.5, cv.height * 0.55, 20, cv.width * 0.5, cv.height * 0.55, 280);
+      grad.addColorStop(0, "rgba(180,190,205,0.38)"); grad.addColorStop(1, "rgba(20,25,35,0.05)");
+      ctx.fillStyle = grad; ctx.fillRect(0, 0, cv.width, cv.height);
+    }
+
+    const fx = 420, cx = cv.width / 2, cy = cv.height * 0.52;
+    const rad = (ekfRot * Math.PI) / 180.0;
+    const tShift = ekfTrans * 0.01;
+
+    // True tunnel ribs (green)
+    ctx.strokeStyle = blackout ? "rgba(52,211,153,0.18)" : "rgba(52,211,153,0.45)";
+    ctx.lineWidth = 1.3;
+    for (let z = 4; z <= 18; z += 3.5) {
+      const x1 = cx + fx * (-1.5 / z), x2 = cx + fx * (1.5 / z);
+      const y1 = cy + fx * (-0.9 / z), y2 = cy + fx * (0.9 / z);
+      ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+    }
+
+    // Projected LiDAR points shifted by live EKF residual
+    ctx.fillStyle = "#38bdf8";
+    for (const [px, py, pz] of pts) {
+      const rx = px * Math.cos(rad) - py * Math.sin(rad) + tShift;
+      const ry = px * Math.sin(rad) + py * Math.cos(rad) + rad * 0.8;
+      const u = cx + fx * (rx / pz);
+      const v = cy + fx * (ry / pz);
+      ctx.fillRect(u - 2, v - 2, 4, 4);
+    }
+
+    ctx.fillStyle = "#e6edf7";
+    ctx.font = "12px monospace";
+    ctx.fillText(`BLACKOUT=${blackout} | SMOKE=${smoke} | EKF_ROT=${ekfRot.toFixed(2)}° | UNGATED=${ungRot.toFixed(2)}°`, 14, 22);
+  }
+  updateLabels();
+  setInterval(tick, 140);
+})();
+
+// ---------- 2. Real SubT-MRS Trajectory Explorer ----------
+(() => {
+  const curves = D.phase2_v6.curves;
+  const covs = D.phase2_v6.cov_trace;
+  const tabs = document.getElementById("scenTabs");
+  const c1 = document.getElementById("curveCanvas"), ctx1 = c1.getContext("2d");
+  const c2 = document.getElementById("gainCanvas"), ctx2 = c2.getContext("2d");
+  const note = document.getElementById("scenNote");
+
+  const notes = {
+    sustained_smoke_and_blackout: "Steps 5–14: Mie smoke plume; Steps 15–24: Total camera blackout (EKF locks K=0 at 0.2919° with 0.0000° drift while ungated drifts to 1.02°).",
+    mid_mission_knock_t10: "Zero-oracle blind prior: robot runs calibrated through step 9, suffers unannounced 4° / 8 cm knock at step 10, autonomously triggers χ² shock detection.",
+    knock_3deg_5cm: "Zero-oracle 3° / 5 cm initial mount knock recovery across 12 held-out UGV + Spot trials.",
+    knock_5deg_10cm: "Zero-oracle 5° / 10 cm initial mount knock recovery; EKF cuts step-1 error faster (5.0° → 3.23° vs 4.04°).",
+    knock_then_blackout_then_clear: "3° knock under total blackout (steps 0–14): EKF holds frozen at 3.00° instead of hallucinating, then snaps down once light returns at step 15."
+  };
+
+  function drawPlot(ctx, W, H, title, series, yMax, yUnit) {
+    ctx.fillStyle = "#070a10"; ctx.fillRect(0, 0, W, H);
+    const pad = { l: 46, r: 16, t: 32, b: 30 };
+    const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+    ctx.strokeStyle = "#1e293b"; ctx.lineWidth = 1;
+    for (let i = 0; i <= 4; i++) {
+      const y = pad.t + (ph * i) / 4;
+      ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
+      ctx.fillStyle = "#93a4bd"; ctx.font = "11px monospace";
+      ctx.fillText(((yMax * (4 - i)) / 4).toFixed(2) + yUnit, 4, y + 4);
+    }
+    ctx.fillStyle = "#e6edf7"; ctx.font = "bold 12px monospace"; ctx.fillText(title, pad.l, 18);
+
+    series.forEach((s, si) => {
+      ctx.strokeStyle = s.color; ctx.lineWidth = 2.2; ctx.beginPath();
+      s.pts.forEach((val, idx) => {
+        const x = pad.l + (pw * idx) / Math.max(1, s.pts.length - 1);
+        const y = pad.t + ph * (1 - Math.min(val, yMax) / yMax);
+        if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+      ctx.fillStyle = s.color; ctx.font = "11px monospace";
+      ctx.fillText("■ " + s.label, pad.l + si * 155, H - 8);
+    });
+  }
+
+  function renderScenario(scen) {
+    const rows = curves[scen];
+    const cov = covs[scen] || [];
+    const maxRot = Math.max(1.2, ...rows.map(r => Math.max(r.ekf_rot_mean_deg, r.ungated_rot_mean_deg))) * 1.1;
+    drawPlot(ctx1, c1.width, c1.height, `${scen} — Mean Rotation Error`, [
+      { label: "Aegis EKF-Gated", color: "#34d399", pts: rows.map(r => r.ekf_rot_mean_deg) },
+      { label: "Ungated LCCNet", color: "#fbbf24", pts: rows.map(r => r.ungated_rot_mean_deg) }
+    ], maxRot, "°");
+    drawPlot(ctx2, c2.width, c2.height, `Per-DoF Kalman Gain (Trial 0)`, [
+      { label: "K_tx", color: "#38bdf8", pts: cov.map(r => r.K_tx) },
+      { label: "K_rz (yaw)", color: "#f472b6", pts: cov.map(r => r.K_rz) }
+    ], 1.0, "");
+    note.textContent = notes[scen] || "";
+  }
+
+  Object.keys(curves).forEach((scen, i) => {
+    const b = document.createElement("button");
+    b.className = "tab-btn" + (i === 0 ? " active" : "");
+    b.textContent = scen;
+    b.onclick = () => {
+      tabs.querySelectorAll("button").forEach(x => x.classList.remove("active"));
+      b.classList.add("active");
+      renderScenario(scen);
+    };
+    tabs.appendChild(b);
+  });
+  renderScenario(Object.keys(curves)[0]);
+})();
+
+// ---------- 3. Verified Tables ----------
+(() => {
+  const host = document.getElementById("tableHost");
+  const btns = document.querySelectorAll("#tableTabs button");
+
+  function renderTab(tab) {
+    if (tab === "ablation") {
+      const models = [
+        ["lidar_only (Phase 3)", D.unimodal_baselines.lidar_only],
+        ["cam_only (Phase 3)", D.unimodal_baselines.cam_only],
+        ["naive_concat (Phase 1)", D.phase1_ablation.naive_concat],
+        ["precision_gated (Phase 1)", D.phase1_ablation.precision_gated],
+        ["ungated_lccnet (Phase 2 v6)", D.phase2_v6.five_regime_ungated],
+        ["ekf_gated (Aegis v2 v6)", D.phase2_v6.five_regime_ekf],
+      ];
+      let html = `<table><thead><tr><th>Model</th><th>Clean IoU</th><th>Chaos IoU</th><th>Clean Trav F1</th><th>Clean ECE</th><th>Clean SE(3)</th></tr></thead><tbody>`;
+      for (const [name, m] of models) {
+        const c = m.clean.all, x = m.full_chaos.all;
+        const se3 = c.se3_rot_err_deg_mean !== undefined ? `${c.se3_rot_err_deg_mean.toFixed(4)}° / ${c.se3_trans_err_cm_mean.toFixed(3)} cm` : "— (no SE3)";
+        html += `<tr><td>${name}</td><td>${c.occ_iou.toFixed(4)}</td><td>${x.occ_iou.toFixed(4)}</td><td>${c.trav_macro_f1.toFixed(4)}</td><td>${c.ece.toFixed(4)}</td><td>${se3}</td></tr>`;
+      }
+      html += `</tbody></table>`;
+      host.innerHTML = html;
+    } else if (tab === "multiseed") {
+      const ms = D.multiseed_3seed.five_regime_mean_std;
+      let html = `<table><thead><tr><th>Regime (3 Seeds, 600 frames)</th><th>Occ IoU</th><th>Trav Macro-F1</th><th>Free-Space F1</th><th>ECE</th><th>SE(3) Rot (°)</th><th>SE(3) Trans (cm)</th></tr></thead><tbody>`;
+      for (const [reg, v] of Object.entries(ms)) {
+        html += `<tr><td>${reg}</td><td>${v.occ_iou.mean.toFixed(4)} ± ${v.occ_iou.std.toFixed(4)}</td><td>${v.trav_macro_f1.mean.toFixed(4)} ± ${v.trav_macro_f1.std.toFixed(4)}</td><td>${v.trav_f1_free.mean.toFixed(4)} ± ${v.trav_f1_free.std.toFixed(4)}</td><td>${v.ece.mean.toFixed(4)} ± ${v.ece.std.toFixed(4)}</td><td>${v.se3_rot_err_deg_mean.mean.toFixed(4)} ± ${v.se3_rot_err_deg_mean.std.toFixed(4)}</td><td>${v.se3_trans_err_cm_mean.mean.toFixed(4)} ± ${v.se3_trans_err_cm_mean.std.toFixed(4)}</td></tr>`;
+      }
+      html += `</tbody></table>`;
+      host.innerHTML = html;
+    } else if (tab === "kitti") {
+      const k = D.kitti_seq00;
+      const a5 = k.aegis_bev_v2_kitti["kitti_5deg_0.1m_5iter"];
+      const a20 = k.aegis_bev_v2_kitti["kitti_20deg_1.5m_5iter"];
+      const pub = k.published_baselines_kitti_seq00;
+      host.innerHTML = `<table><thead><tr><th>Method (KITTI Odometry Seq 00)</th><th>Protocol</th><th>Trans Mean (cm)</th><th>Rot Mean (°)</th></tr></thead><tbody>
+        <tr><td>RegNet (IV 2017)</td><td>±20° / ±1.5 m</td><td>${pub.RegNet.trans_abs_mean_cm}</td><td>${pub.RegNet.rot_abs_mean_deg}</td></tr>
+        <tr><td>CalibNet (IROS 2018)</td><td>±10° / ±0.20 m</td><td>${pub.CalibNet.trans_abs_mean_cm}</td><td>${pub.CalibNet.rot_abs_mean_deg}</td></tr>
+        <tr><td>LCCNet 5-iter (CVPRW 2021)</td><td>±20° / ±1.5 m (5-model cascade)</td><td>${pub.LCCNet_5iter.trans_abs_mean_cm}</td><td>${pub.LCCNet_5iter.rot_abs_mean_deg}</td></tr>
+        <tr><td class="good">Aegis-BEV v2 (ours, 5-iter EKF)</td><td>±5° / ±0.10 m (single model)</td><td class="good">${a5.trans_abs_mean_cm}</td><td>${a5.rot_abs_mean_deg}</td></tr>
+        <tr><td>Aegis-BEV v2 (ours, 5-iter EKF)</td><td>±20° / ±1.50 m (single model)</td><td>${a20.trans_abs_mean_cm}</td><td>${a20.rot_abs_mean_deg}</td></tr>
+      </tbody></table>`;
+    } else if (tab === "trt") {
+      const e3 = D.trt_t4_cpp.v3_path_a.engines;
+      const cl3 = D.trt_t4_cpp.v3_path_a.closed_loop_fp16_cpp;
+      host.innerHTML = `<table><thead><tr><th>T4 TensorRT 10.9 Build (v3)</th><th>E2E p50 (ms)</th><th>E2E p99 (ms)</th><th>Throughput</th><th>Occ IoU</th><th>Trav F1</th><th>Blackout Drift</th></tr></thead><tbody>
+        <tr><td class="good">FP16 + Float64 Lie-EKF</td><td>${e3.fp16.latency.e2e_total.p50_ms.toFixed(4)}</td><td>${e3.fp16.latency.e2e_total.p99_ms.toFixed(4)}</td><td>${(1000 / e3.fp16.latency.e2e_total.p50_ms).toFixed(1)} FPS</td><td>${e3.fp16.accuracy.all.occ_iou.toFixed(4)}</td><td>${e3.fp16.accuracy.all.trav_macro_f1.toFixed(4)}</td><td class="good">${cl3.sustained_blackout_drift.lie_ekf.final_rot_deg.toFixed(4)}° / ${cl3.sustained_blackout_drift.lie_ekf.final_trans_cm.toFixed(4)} cm</td></tr>
+        <tr><td>INT8 PTQ + Float64 Lie-EKF</td><td>${e3.int8.latency.e2e_total.p50_ms.toFixed(4)}</td><td>${e3.int8.latency.e2e_total.p99_ms.toFixed(4)}</td><td>${(1000 / e3.int8.latency.e2e_total.p50_ms).toFixed(1)} FPS</td><td>${e3.int8.accuracy.all.occ_iou.toFixed(4)}</td><td>${e3.int8.accuracy.all.trav_macro_f1.toFixed(4)}</td><td>—</td></tr>
+      </tbody></table>`;
+    } else if (tab === "astar") {
+      let html = `<table><thead><tr><th>BEV A* Condition (4.0 m lookahead, 588 frames)</th><th>Plan Success</th><th>Collision (on found)</th><th>Unsafe/Fail</th><th>Mean Clearance (m)</th></tr></thead><tbody>`;
+      for (const [k, v] of Object.entries(D.astar_planner)) {
+        html += `<tr><td>${k}</td><td>${v.plan_success_rate.toFixed(4)}</td><td>${v.collision_rate_on_found.toFixed(4)}</td><td>${v.unsafe_or_fail_rate.toFixed(4)}</td><td>${v.mean_min_clearance_m.toFixed(3)}</td></tr>`;
+      }
+      html += `</tbody></table>`;
+      host.innerHTML = html;
+    }
+  }
+
+  btns.forEach(b => b.onclick = () => {
+    btns.forEach(x => x.classList.remove("active"));
+    b.classList.add("active");
+    renderTab(b.dataset.tab);
+  });
+  renderTab("ablation");
+})();
+</script>
+</body>
+</html>
