@@ -14,7 +14,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Install colcon & build dependencies
+        shell: bash
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends build-essential cmake python3-colcon-common-extensions ros-humble-ament-cmake-gtest
+
       - name: Build aegis_bev_ros composable node with colcon
+        shell: bash
         run: |
           source /opt/ros/humble/setup.bash
           cd ros2_ws
