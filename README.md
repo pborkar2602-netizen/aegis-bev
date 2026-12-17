@@ -1,11 +1,30 @@
-# Aegis-BEV
+# Aegis-4D & Aegis-BEV
 
-**Observability-Gated 6-DoF $SE(3)$ Self-Calibrating 3D Camera–LiDAR–IMU BEV Perception & Bare-Metal TensorRT 10.9 Runtime**
+**Zero-Shot Observability-Gated $SE(3)$ Self-Calibration, LiDAR-Anchored 3D Gaussian Splatting (`224.7 FPS`), & Bare-Metal TensorRT 10.9 Runtime**
 
-[![Interactive Web Sandbox](https://img.shields.io/badge/Interactive_Demo-GitHub_Pages-0ea5e9)](https://pborkar2602-netizen.github.io/aegis-bev/)
-[![Live Inference App](https://img.shields.io/badge/HuggingFace_Spaces-Covenant1%2Faegis--bev-fbbf24)](https://huggingface.co/spaces/Covenant1/aegis-bev)
+[![3D Gaussian Fly-Through](https://img.shields.io/badge/3DGS_Fly--Through-aegis4d.html-38bdf8)](https://pborkar2602-netizen.github.io/aegis-bev/aegis4d.html)
+[![Interactive BEV Sandbox](https://img.shields.io/badge/BEV_Sandbox-GitHub_Pages-0ea5e9)](https://pborkar2602-netizen.github.io/aegis-bev/)
+[![HuggingFace Space](https://img.shields.io/badge/HuggingFace_Space-Covenant1%2Faegis--bev-fbbf24)](https://huggingface.co/spaces/Covenant1/aegis-bev)
 [![TensorRT 10.9](https://img.shields.io/badge/TensorRT-10.9_IPluginV3-76b900)](csrc/trt_plugins/bev_scatter_plugin.cpp)
-[![CUDA sm_75](https://img.shields.io/badge/CUDA-sm__75-34d399)](csrc/kernels/imu_deskew.cu)
+[![CUDA sm_75](https://img.shields.io/badge/CUDA-sm__75-34d399)](csrc/kernels/aegis4d_splat.cu)
+[![IEEE Paper](https://img.shields.io/badge/Paper-IEEE_RA--L_Draft-a855f7)](paper/main.tex)
+
+---
+
+## Aegis-4D: Zero-Shot Self-Healing 3D Gaussian Splatting (`0` Calibration Training)
+
+| Protocol (`20,000` Gaussians, Tesla T4) | Standard 3DGS | Pose-Opt 3DGS *(Baseline)* | **`Aegis-4D` (Ours)** | Blackout Map $\Delta$PSNR |
+| :--- | :---: | :---: | :---: | :---: |
+| **`KITTI Seq 00` `±5° / ±0.10 m`** | `5.08°` (`12.50 dB`) | `3.38°` (`13.89 dB`) | **`1.19°` (`0.90°` med) / `14.89 dB`** | **`+2.00 dB`** (`0.000°` drift) |
+| **`KITTI Seq 00` `±12° / ±0.35 m`** | `12.20°` (`10.83 dB`) | `11.29°` (`11.44 dB`) | **`2.33°` (`1.41°` med) / `14.27 dB`** | — |
+| `SubT-MRS Floor01` Spot `±5°` | `5.08°` (`14.47 dB`) | `3.75°` (`14.83 dB`) | **`3.73°`** (`14.81 dB`) | **`+1.64 dB`** (`0.000°` drift) |
+| `SubT-MRS Corridor01` UGV `±5°` | `5.08°` (`16.58 dB`) | **`4.60°`** (`16.41 dB`) | `5.11°` (`4.48°` med / `16.38 dB`) | **`+0.83 dB`** (`0.000°` drift) |
+
+**Bare-Metal Tesla T4 (`sm_75`) TensorRT 10.9 + CUDA 3DGS Latency (`35,000` Gaussians @ `512×256`)** ([aegis4d_trt_bench.cpp](csrc/tests/aegis4d_trt_bench.cpp)):
+- **Depth-Anything-V2-Small (TensorRT 10.9 FP16)**: **`3.5308 ms`**
+- **CUDA Stage 1 Depth-NCC (`6,144` pts)**: **`0.0306 ms`**
+- **CUDA 3DGS Render (`35,000` Gaussians)**: **`0.8893 ms`**
+- **1-Pass Tracking Mode**: **`4.45 ms` (`224.7 FPS`)** | **8-Step Pose-Refinement E2E**: **`20.16 ms` (`49.6 FPS`, `p99 = 20.69 ms`)** (`+4.16 dB` PSNR recovery)
 
 ---
 

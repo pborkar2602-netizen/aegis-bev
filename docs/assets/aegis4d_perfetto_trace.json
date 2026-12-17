@@ -1,0 +1,5 @@
+{"traceEvents":[
+{"name":"TRT_FP16_DepthAnythingV2","cat":"trt","ph":"X","ts":0,"dur":3530.75,"pid":1,"tid":1},
+{"name":"CUDA_Stage1_DepthNCC","cat":"cuda","ph":"X","ts":3530.75,"dur":30.624,"pid":1,"tid":1},
+{"name":"CUDA_Stage2_3DGS_8Steps","cat":"cuda","ph":"X","ts":3561.38,"dur":16662.6,"pid":1,"tid":1}
+]}

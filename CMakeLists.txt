@@ -39,6 +39,7 @@ include_directories(${CMAKE_CURRENT_SOURCE_DIR}/csrc/include)
 if(AEGIS_ENABLE_CUDA)
     add_library(aegis_cuda_kernels SHARED
         csrc/kernels/imu_deskew.cu
+        csrc/kernels/aegis4d_splat.cu
     )
     target_include_directories(aegis_cuda_kernels PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/csrc/include
@@ -117,6 +118,17 @@ if(AEGIS_ENABLE_CUDA)
                     ${TENSORRT_LIBRARY}
                     ${NVONNXPARSER_LIBRARY}
                     $<$<BOOL:${TENSORRT_PLUGIN_LIBRARY}>:${TENSORRT_PLUGIN_LIBRARY}>
+                )
+
+                add_executable(aegis4d_trt_bench
+                    csrc/tests/aegis4d_trt_bench.cpp
+                )
+                target_link_libraries(aegis4d_trt_bench PRIVATE
+                    aegis_runtime
+                    aegis_cuda_kernels
+                    CUDA::cudart
+                    ${TENSORRT_LIBRARY}
+                    ${NVONNXPARSER_LIBRARY}
                 )
             endif()
         endif()

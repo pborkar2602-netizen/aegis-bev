@@ -1,0 +1,21 @@
+{
+  "id": "prajwaloo1/aegis-4d-12-dense-3dgs-benchmark",
+  "title": "Aegis-4D 12 Dense 3DGS Benchmark",
+  "code_file": "aegis4d_benchmark.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": [
+    "prajwaloo1/aegis-bev-src",
+    "hocop1/kitti-odometry",
+    "dipangsu/kitti-odometry-velodyne"
+  ],
+  "competition_sources": [],
+  "kernel_sources": [
+    "prajwaloo1/aegis-bev-01-subt-mrs-prep"
+  ],
+  "model_sources": []
+}

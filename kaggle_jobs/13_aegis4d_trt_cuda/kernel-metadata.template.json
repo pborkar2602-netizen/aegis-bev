@@ -1,0 +1,21 @@
+{
+  "id": "prajwaloo1/aegis-4d-13-trt-10-9-cuda-benchmark",
+  "title": "Aegis-4D 13 TRT 10.9 CUDA Benchmark",
+  "code_file": "aegis4d_trt_bench.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": [
+    "prajwaloo1/aegis-bev-src",
+    "hocop1/kitti-odometry",
+    "dipangsu/kitti-odometry-velodyne"
+  ],
+  "competition_sources": [],
+  "kernel_sources": [
+    "prajwaloo1/aegis-bev-00b-fetch-trt-sdk"
+  ],
+  "model_sources": []
+}
