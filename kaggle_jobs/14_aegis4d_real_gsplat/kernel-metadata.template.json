@@ -1,0 +1,19 @@
+{
+  "id": "prajwaloo1/aegis-4d-14-real-300k-gsplat-1242x376",
+  "title": "Aegis-4D 14 Real 300k gsplat 1242x376",
+  "code_file": "run_real_gsplat.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": [
+    "prajwaloo1/aegis-bev-src",
+    "hocop1/kitti-odometry",
+    "dipangsu/kitti-odometry-velodyne"
+  ],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}
