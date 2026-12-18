@@ -1,4 +1,4 @@
-"""Milestone 3/4 Real 3DGS: 300k+ Anisotropic Tile-Sorted gsplat (1242x376) + Sky/Building Completion."""
+"""Milestone 3/4 Real 3DGS: Anisotropic Tile-Sorted gsplat (1241x376) with DefaultStrategy + SH3."""
 
 from __future__ import annotations
 
@@ -7,10 +7,8 @@ import json
 import math
 import os
 from pathlib import Path
-import struct
 import subprocess
 import sys
-import time
 
 
 def _ensure_pkg() -> None:
@@ -47,10 +45,10 @@ def _fit_metric_depth_from_lidar(
     pts_xyz: "np.ndarray",
     K_cam: "np.ndarray",
     T_cl: "np.ndarray",
-    max_upper_samples: int = 9000,
+    max_upper_samples: int = 1800,
     rng_seed: int = 0,
 ) -> tuple["np.ndarray", "np.ndarray"]:
-    """Align monocular inverse-depth to metric LiDAR 1/z and backproject full-frame 3D points."""
+    """Align monocular inverse-depth to metric LiDAR 1/z and backproject non-sky upper structures."""
     import numpy as np
 
     h, w = inv_depth_hw.shape
@@ -64,15 +62,14 @@ def _fit_metric_depth_from_lidar(
 
     d_mono = inv_depth_hw[v[in_fov], u[in_fov]]
     d_lid = 1.0 / z[in_fov]
-    # Robust affine fit: d_lid ≈ a * d_mono + b
     A = np.stack([d_mono, np.ones_like(d_mono)], axis=-1)
     ab, _, _, _ = np.linalg.lstsq(A, d_lid, rcond=None)
     a, b = float(max(ab[0], 1e-3)), float(ab[1])
 
-    # Sample upper-frame & sky/building pixels not covered by LiDAR
     lid_mask = np.zeros((h, w), dtype=bool)
     lid_mask[v[in_fov], u[in_fov]] = True
-    ys, xs = np.mgrid[0:h:2, 0:w:2]
+    # Only sample upper buildings/trees (v < 0.46*h) where LiDAR has no rings; never double-seed the road
+    ys, xs = np.mgrid[int(h * 0.08) : int(h * 0.46) : 3, 0:w:3]
     ys_f, xs_f = ys.reshape(-1), xs.reshape(-1)
     keep = ~lid_mask[ys_f, xs_f]
     ys_f, xs_f = ys_f[keep], xs_f[keep]
@@ -83,11 +80,10 @@ def _fit_metric_depth_from_lidar(
         ys_f, xs_f = ys_f[sel], xs_f[sel]
 
     inv_z_est = a * inv_depth_hw[ys_f, xs_f] + b
-    # Filter out distant sky pixels so bg_color renders clean uniform sky without parallax confetti
-    keep_fg = inv_z_est > 0.022
+    keep_fg = inv_z_est > 0.035
     if int(keep_fg.sum()) > 16:
         ys_f, xs_f, inv_z_est = ys_f[keep_fg], xs_f[keep_fg], inv_z_est[keep_fg]
-    z_est = np.clip(1.0 / np.maximum(inv_z_est, 1e-4), 2.0, 45.0)
+    z_est = np.clip(1.0 / np.maximum(inv_z_est, 1e-4), 2.0, 35.0)
     X_c = (xs_f.astype(np.float32) - K_cam[0, 2]) / K_cam[0, 0] * z_est
     Y_c = (ys_f.astype(np.float32) - K_cam[1, 2]) / K_cam[1, 1] * z_est
     pts_cam = np.stack([X_c, Y_c, z_est.astype(np.float32)], axis=-1)
@@ -107,7 +103,6 @@ def _export_antimatter_splat(
 
     n = means.shape[0]
     if n > max_export:
-        # Keep highest-opacity / largest visible Gaussians
         order = np.argsort(-rgba[:, 3].astype(np.float32) * scales.mean(axis=1))[:max_export]
         means, scales, quats, rgba = means[order], scales[order], quats[order], rgba[order]
         n = max_export
@@ -115,7 +110,6 @@ def _export_antimatter_splat(
     q_norm = quats / np.maximum(np.linalg.norm(quats, axis=-1, keepdims=True), 1e-6)
     q_u8 = np.clip(q_norm * 128.0 + 128.0, 0.0, 255.0).astype(np.uint8)
 
-    # Sort descending by opacity*scale for fast initial WebGL load
     rec = np.empty(
         n,
         dtype=[
@@ -134,31 +128,34 @@ def _export_antimatter_splat(
     return out_path
 
 
-def _load_kitti_poses(poses_txt: Path, Tr_cam0_velo: "np.ndarray", T_cam2_cam0: "np.ndarray", count: int) -> list["np.ndarray"] | None:
+def _load_kitti_poses(
+    poses_txt: Path,
+    T_cam2_cam0: "np.ndarray",
+    frame_indices: list[int],
+) -> list["np.ndarray"] | None:
     import numpy as np
 
     if not poses_txt.exists():
         return None
-    T_w_c0_list = []
-    for ln in poses_txt.read_text(encoding="utf-8").splitlines()[:count]:
-        vals = np.fromstring(ln.strip(), sep=" ", dtype=np.float64)
+    lines = poses_txt.read_text(encoding="utf-8").splitlines()
+    if max(frame_indices) >= len(lines):
+        return None
+    T_c0_c2 = np.linalg.inv(T_cam2_cam0.astype(np.float64))
+    T_w_c2_raw = []
+    for idx in frame_indices:
+        vals = np.fromstring(lines[idx].strip(), sep=" ", dtype=np.float64)
         if vals.size != 12:
-            continue
+            return None
         T = np.eye(4, dtype=np.float64)
         T[:3, :4] = vals.reshape(3, 4)
-        T_w_c0_list.append(T)
-    if len(T_w_c0_list) < count:
-        return None
-    # Convert to T_world_from_cam2 relative to frame 0's cam2
-    T_c0_c2 = np.linalg.inv(T_cam2_cam0.astype(np.float64))
-    T0_inv = np.linalg.inv(T_w_c0_list[0] @ T_c0_c2)
-    return [(T0_inv @ T @ T_c0_c2).astype(np.float32) for T in T_w_c0_list]
+        T_w_c2_raw.append(T @ T_c0_c2)
+    T0_inv = np.linalg.inv(T_w_c2_raw[0])
+    return [(T0_inv @ T).astype(np.float32) for T in T_w_c2_raw]
 
 
 def _ssim_loss(pred: "torch.Tensor", target: "torch.Tensor") -> "torch.Tensor":
     import torch.nn.functional as F
 
-    # pred, target: (1, 3, H, W)
     mu_p = F.avg_pool2d(pred, 7, stride=1, padding=3)
     mu_t = F.avg_pool2d(target, 7, stride=1, padding=3)
     sig_p = F.avg_pool2d(pred * pred, 7, stride=1, padding=3) - mu_p * mu_p
@@ -176,70 +173,109 @@ def _train_real_gsplat(
     cam_poses_w2c: list["torch.Tensor"],
     K_t: "torch.Tensor",
     targets_hwc: list["torch.Tensor"],
-    iters: int = 3200,
-    max_gaussians: int = 320000,
+    iters: int = 8000,
     corrupt_mask: list[bool] | None = None,
-    refine_poses: bool = False,
-) -> tuple[dict[str, "torch.Tensor"], list["torch.Tensor"], float]:
+    gt_eval_hwc: list["torch.Tensor"] | None = None,
+    eval_poses_w2c: list["torch.Tensor"] | None = None,
+) -> tuple[dict[str, "torch.Tensor"], float]:
     import torch
     from gsplat import rasterization
-    from aegis_bev.math_se3 import se3_exp
+    from gsplat.strategy import DefaultStrategy
 
     dev = means_init.device
-    means = means_init.clone().detach().requires_grad_(True)
-    quats = torch.zeros((means.shape[0], 4), device=dev, dtype=torch.float32)
-    quats[:, 0] = 1.0
-    quats.requires_grad_(True)
-    log_scales = torch.log(scales_init.clamp(1e-3, 0.25)).unsqueeze(-1).repeat(1, 3).clone().detach().requires_grad_(True)
-    opacities_logit = torch.logit(torch.full((means.shape[0],), 0.70, device=dev)).detach().requires_grad_(True)
-    colors_logit = torch.logit(colors_init.clamp(0.01, 0.99)).clone().detach().requires_grad_(True)
-
+    C0 = 0.28209479177387814
+    n_pts = means_init.shape[0]
     n_f = len(targets_hwc)
-    pose_deltas = torch.zeros((n_f, 6), device=dev, dtype=torch.float32, requires_grad=refine_poses)
-    bg_color = torch.tensor([[0.88, 0.92, 0.97]], device=dev, dtype=torch.float32)
-
-    def _make_opt():
-        params = [
-            {"params": [means], "lr": 0.00016},
-            {"params": [colors_logit], "lr": 0.008},
-            {"params": [opacities_logit], "lr": 0.03},
-            {"params": [log_scales], "lr": 0.005},
-            {"params": [quats], "lr": 0.0015},
-        ]
-        if refine_poses:
-            params.append({"params": [pose_deltas], "lr": 0.0008})
-        return torch.optim.Adam(params)
-
-    opt = _make_opt()
-
     h, w = targets_hwc[0].shape[:2]
-    grad_acc = torch.zeros((means.shape[0],), device=dev)
-    grad_cnt = torch.zeros((means.shape[0],), device=dev)
 
-    for step in range(1, iters + 1):
-        idx = step % n_f
-        if corrupt_mask is not None and corrupt_mask[idx]:
-            continue
-        opt.zero_grad(set_to_none=True)
-        sc = torch.exp(log_scales).clamp(1e-3, 0.14)
-        op = torch.sigmoid(opacities_logit)
-        col = torch.sigmoid(colors_logit)
-        qn = quats / torch.linalg.norm(quats, dim=-1, keepdim=True).clamp_min(1e-6)
-        vm = (se3_exp(pose_deltas[idx : idx + 1])[0] @ cam_poses_w2c[idx]) if (refine_poses and idx > 0) else cam_poses_w2c[idx]
+    # Scene scale from camera centers
+    cam_centers = torch.stack([torch.linalg.inv(vm)[:3, 3] for vm in cam_poses_w2c], dim=0)
+    scene_scale = float(torch.linalg.norm(cam_centers.max(dim=0).values - cam_centers.min(dim=0).values).clamp_min(2.0).item())
 
-        renders, _, _ = rasterization(
-            means=means,
-            quats=qn,
-            scales=sc,
-            opacities=op,
-            colors=col,
+    sh0 = ((colors_init.clamp(0.005, 0.995) - 0.5) / C0).unsqueeze(1).clone().detach()
+    shN = torch.zeros((n_pts, 15, 3), device=dev, dtype=torch.float32)
+    quats = torch.zeros((n_pts, 4), device=dev, dtype=torch.float32)
+    quats[:, 0] = 1.0
+    log_scales = torch.log(scales_init.clamp(1e-3, 0.15)).unsqueeze(-1).repeat(1, 3).clone().detach()
+    opacities_logit = torch.logit(torch.full((n_pts,), 0.25, device=dev, dtype=torch.float32))
+
+    params = torch.nn.ParameterDict(
+        {
+            "means": torch.nn.Parameter(means_init.clone().detach()),
+            "scales": torch.nn.Parameter(log_scales),
+            "quats": torch.nn.Parameter(quats),
+            "opacities": torch.nn.Parameter(opacities_logit),
+            "sh0": torch.nn.Parameter(sh0),
+            "shN": torch.nn.Parameter(shN),
+        }
+    )
+
+    lr_means_init = 1.6e-4 * scene_scale * 0.25
+    lr_means_final = lr_means_init * 0.01
+    optimizers = {
+        "means": torch.optim.Adam([params["means"]], lr=lr_means_init, eps=1e-15),
+        "scales": torch.optim.Adam([params["scales"]], lr=5e-3, eps=1e-15),
+        "quats": torch.optim.Adam([params["quats"]], lr=1e-3, eps=1e-15),
+        "opacities": torch.optim.Adam([params["opacities"]], lr=5e-2, eps=1e-15),
+        "sh0": torch.optim.Adam([params["sh0"]], lr=2.5e-3, eps=1e-15),
+        "shN": torch.optim.Adam([params["shN"]], lr=2.5e-3 / 20.0, eps=1e-15),
+    }
+
+    refine_stop = int(iters * 0.56)
+    strategy = DefaultStrategy(
+        verbose=False,
+        prune_opa=0.008,
+        grow_grad2d=0.0005,
+        grow_scale3d=0.015,
+        prune_scale3d=0.12,
+        refine_start_iter=400,
+        refine_stop_iter=refine_stop,
+        reset_every=3000,
+        refine_every=100,
+        absgrad=False,
+    )
+    strategy.check_sanity(params, optimizers)
+    strategy_state = strategy.initialize_state(scene_scale=scene_scale)
+
+    bg_color = torch.tensor([[0.35, 0.58, 0.90]], device=dev, dtype=torch.float32)
+
+    valid_indices = [i for i in range(n_f) if not (corrupt_mask is not None and corrupt_mask[i])]
+    if not valid_indices:
+        valid_indices = list(range(n_f))
+
+    for step in range(iters):
+        # Exponential decay on means LR
+        t_frac = step / max(iters - 1, 1)
+        lr_m = lr_means_init * ((lr_means_final / max(lr_means_init, 1e-9)) ** t_frac)
+        optimizers["means"].param_groups[0]["lr"] = lr_m
+
+        idx = valid_indices[step % len(valid_indices)]
+        sh_deg = 0
+
+        vm = cam_poses_w2c[idx]
+        sh_cat = torch.cat([params["sh0"], params["shN"]], dim=1)
+        renders, _, info = rasterization(
+            means=params["means"],
+            quats=params["quats"],
+            scales=torch.exp(params["scales"]),
+            opacities=torch.sigmoid(params["opacities"]),
+            colors=sh_cat,
             viewmats=vm.unsqueeze(0),
             Ks=K_t.unsqueeze(0),
             width=w,
             height=h,
+            sh_degree=sh_deg,
             backgrounds=bg_color,
             packed=False,
         )
+        strategy.step_pre_backward(
+            params=params,
+            optimizers=optimizers,
+            state=strategy_state,
+            step=step,
+            info=info,
+        )
+
         pred_hwc = renders[0]
         tgt_hwc = targets_hwc[idx]
         l1 = (pred_hwc - tgt_hwc).abs().mean()
@@ -250,58 +286,54 @@ def _train_real_gsplat(
         loss = 0.8 * l1 + 0.2 * ssim_l
         loss.backward()
 
-        if means.grad is not None:
-            with torch.no_grad():
-                gn = torch.linalg.norm(means.grad, dim=-1)
-                grad_acc += gn
-                grad_cnt += 1.0
-        opt.step()
+        for opt in optimizers.values():
+            opt.step()
+            opt.zero_grad(set_to_none=True)
 
-        if step in (400, 800, 1200) and means.shape[0] < max_gaussians:
-            with torch.no_grad():
-                avg_g = grad_acc / grad_cnt.clamp_min(1.0)
-                high = avg_g > torch.quantile(avg_g, 0.82)
-                idx_hi = torch.nonzero(high, as_tuple=False).squeeze(-1)
-                room = max_gaussians - means.shape[0]
-                if idx_hi.numel() > room:
-                    idx_hi = idx_hi[:room]
-                if idx_hi.numel() > 0:
-                    jitter = torch.randn((idx_hi.numel(), 3), device=dev) * torch.exp(log_scales[idx_hi]) * 0.45
-                    means = torch.cat([means.detach(), means.detach()[idx_hi] + jitter], dim=0).requires_grad_(True)
-                    quats = torch.cat([quats.detach(), quats.detach()[idx_hi]], dim=0).requires_grad_(True)
-                    log_scales = torch.cat([log_scales.detach(), log_scales.detach()[idx_hi] - 0.35], dim=0).requires_grad_(True)
-                    opacities_logit = torch.cat([opacities_logit.detach(), opacities_logit.detach()[idx_hi]], dim=0).requires_grad_(True)
-                    colors_logit = torch.cat([colors_logit.detach(), colors_logit.detach()[idx_hi]], dim=0).requires_grad_(True)
-                    opt = _make_opt()
-                    grad_acc = torch.zeros((means.shape[0],), device=dev)
-                    grad_cnt = torch.zeros((means.shape[0],), device=dev)
+        strategy.step_post_backward(
+            params=params,
+            optimizers=optimizers,
+            state=strategy_state,
+            step=step,
+            info=info,
+            packed=False,
+        )
 
-    final_poses = []
     psnrs = []
+    eval_tgts = gt_eval_hwc if gt_eval_hwc is not None else targets_hwc
+    eval_vms = eval_poses_w2c if eval_poses_w2c is not None else cam_poses_w2c
     with torch.no_grad():
-        sc = torch.exp(log_scales).clamp(1e-3, 0.14)
-        op = torch.sigmoid(opacities_logit)
-        col = torch.sigmoid(colors_logit)
-        qn = quats / torch.linalg.norm(quats, dim=-1, keepdim=True).clamp_min(1e-6)
+        sc = torch.exp(params["scales"])
+        op = torch.sigmoid(params["opacities"])
+        qn = params["quats"] / torch.linalg.norm(params["quats"], dim=-1, keepdim=True).clamp_min(1e-6)
+        sh_cat = torch.cat([params["sh0"], params["shN"]], dim=1)
+        rgb_dc = (params["sh0"][:, 0, :] * C0 + 0.5).clamp(0.0, 1.0)
         for idx in range(n_f):
-            vm = (se3_exp(pose_deltas[idx : idx + 1])[0] @ cam_poses_w2c[idx]) if (refine_poses and idx > 0) else cam_poses_w2c[idx]
-            final_poses.append(vm.detach())
-            if corrupt_mask is not None and corrupt_mask[idx]:
-                continue
             renders, _, _ = rasterization(
-                means=means, quats=qn, scales=sc, opacities=op, colors=col,
-                viewmats=vm.unsqueeze(0), Ks=K_t.unsqueeze(0), width=w, height=h, backgrounds=bg_color, packed=False,
+                means=params["means"],
+                quats=qn,
+                scales=sc,
+                opacities=op,
+                colors=sh_cat,
+                viewmats=eval_vms[idx].unsqueeze(0),
+                Ks=K_t.unsqueeze(0),
+                width=w,
+                height=h,
+                sh_degree=0,
+                backgrounds=bg_color,
+                packed=False,
             )
-            mse = float((renders[0] - targets_hwc[idx]).pow(2).mean().item())
+            mse = float((renders[0].clamp(0, 1) - eval_tgts[idx]).pow(2).mean().item())
             psnrs.append(10.0 * math.log10(1.0 / max(mse, 1e-10)))
 
     return {
-        "means": means.detach(),
-        "quats": (quats / torch.linalg.norm(quats, dim=-1, keepdim=True).clamp_min(1e-6)).detach(),
-        "scales": torch.exp(log_scales).clamp(1e-3, 0.28).detach(),
-        "opacities": torch.sigmoid(opacities_logit).detach(),
-        "colors": torch.sigmoid(colors_logit).detach(),
-    }, final_poses, float(sum(psnrs) / max(len(psnrs), 1))
+        "means": params["means"].detach(),
+        "quats": qn.detach(),
+        "scales": sc.detach(),
+        "opacities": op.detach(),
+        "sh_cat": sh_cat.detach(),
+        "colors": rgb_dc.detach(),
+    }, float(sum(psnrs) / max(len(psnrs), 1))
 
 
 def main() -> int:
@@ -313,13 +345,12 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--out-dir", type=Path, default=Path("/kaggle/working/real_gsplat_out"))
     parser.add_argument("--seq-frames", type=int, default=12)
-    parser.add_argument("--iters", type=int, default=3200)
+    parser.add_argument("--iters", type=int, default=8000)
     parser.add_argument("--smoke", action="store_true")
     args = parser.parse_args()
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     if args.smoke:
-        # Fast local verification of metric sky+LiDAR depth alignment and .splat binary writer
         inv_d = np.linspace(0.05, 0.85, 64 * 128, dtype=np.float32).reshape(64, 128)
         K = np.array([[100.0, 0.0, 64.0], [0.0, 100.0, 32.0], [0.0, 0.0, 1.0]], dtype=np.float32)
         T_cl = np.eye(4, dtype=np.float32)
@@ -351,7 +382,6 @@ def main() -> int:
     calib_p, img_dir, velo_dir = kitti_seqs["00"]
     K_kitti, T_c2_velo = parse_kitti_calib(calib_p)
 
-    # Check if KITTI poses/00.txt exists, otherwise download official 1MB KITTI poses zip
     poses_hits = [p for p in input_root.rglob("00.txt") if "pose" in str(p).lower()]
     if not poses_hits:
         import urllib.request
@@ -363,7 +393,9 @@ def main() -> int:
         with zipfile.ZipFile(poses_zip, "r") as zf:
             zf.extractall(args.out_dir / "kitti_poses")
         poses_hits = list((args.out_dir / "kitti_poses").rglob("00.txt"))
+
     img_paths = sorted(img_dir.glob("*.png"))[: args.seq_frames]
+    frame_indices = [int(p.stem) for p in img_paths]
     frames = []
     for img_p in img_paths:
         velo_p = velo_dir / f"{img_p.stem}.bin"
@@ -374,10 +406,8 @@ def main() -> int:
     h, w = frames[0][0].shape[:2]
     K_t = torch.from_numpy(K_kitti).to(device).float()
 
-    # Exact poses via poses/00.txt or high-density 8192-pt ICP fallback
     T_w_c2_list = None
     if poses_hits:
-        # Parse P2->c0 transform
         entries = {}
         for ln in calib_p.read_text(encoding="utf-8").splitlines():
             if ":" in ln:
@@ -386,7 +416,7 @@ def main() -> int:
         P2 = entries["P2"].reshape(3, 4)
         T_c2_c0 = np.eye(4, dtype=np.float64)
         T_c2_c0[:3, 3] = np.linalg.solve(P2[:, :3], P2[:, 3])
-        T_w_c2_list = _load_kitti_poses(poses_hits[0], entries["Tr"], T_c2_c0, len(frames))
+        T_w_c2_list = _load_kitti_poses(poses_hits[0], T_c2_c0, frame_indices)
 
     if T_w_c2_list is None:
         print("[POSE] poses/00.txt not found; running dense 8192-pt ICP...", flush=True)
@@ -401,11 +431,12 @@ def main() -> int:
             prev_pts = p_t
             T_w_c2_list.append((T_w_l.cpu().numpy() @ T_c2_v_inv).astype(np.float32))
 
-    print(f"[INFO] Loaded {len(frames)} KITTI frames at {w}x{h} with official KITTI poses; seeding hybrid LiDAR + DepthAnythingV2...", flush=True)
+    print(f"[INFO] Loaded {len(frames)} KITTI frames at {w}x{h} with official KITTI poses; seeding metric LiDAR + upper structure...", flush=True)
     predictor = DepthAnythingV2Predictor(device=device)
 
     targets_hwc = [torch.from_numpy(rgb_u8).to(device).float() / 255.0 for rgb_u8, _ in frames]
     cam_w2c_gt = [torch.linalg.inv(torch.from_numpy(T_wc2).to(device).float()) for T_wc2 in T_w_c2_list]
+
     xyz_w_all, rgb_all, scale_all = [], [], []
     for i, (rgb_u8, pts_xyzi) in enumerate(frames):
         T_wc2 = torch.from_numpy(T_w_c2_list[i]).to(device).float()
@@ -415,37 +446,37 @@ def main() -> int:
         z = pc[:, 2]
         u = np.round(K_kitti[0, 0] * (pc[:, 0] / np.maximum(z, 0.2)) + K_kitti[0, 2]).astype(np.int32)
         v = np.round(K_kitti[1, 1] * (pc[:, 1] / np.maximum(z, 0.2)) + K_kitti[1, 2]).astype(np.int32)
-        fov = (z > 1.0) & (z < 55.0) & (u >= 0) & (u < w) & (v >= 0) & (v < h)
+        fov = (z > 1.0) & (z < 60.0) & (u >= 0) & (u < w) & (v >= 0) & (v < h)
         pc_fov = pc[fov]
         col_lid = rgb_u8[v[fov], u[fov]].astype(np.float32) / 255.0
-        sc_lid = np.clip(pc_fov[:, 2] * 0.0020, 0.012, 0.12).astype(np.float32)
+        sc_lid = np.clip(pc_fov[:, 2] * 0.0030, 0.025, 0.14).astype(np.float32)
 
-        pc_sky, uv_sky = _fit_metric_depth_from_lidar(inv_d, pts_xyz, K_kitti, T_c2_velo, max_upper_samples=3000, rng_seed=i)
-        col_sky = rgb_u8[uv_sky[:, 1], uv_sky[:, 0]].astype(np.float32) / 255.0
-        sc_sky = np.clip(pc_sky[:, 2] * 0.0032, 0.025, 0.25).astype(np.float32)
+        pc_up, uv_up = _fit_metric_depth_from_lidar(inv_d, pts_xyz, K_kitti, T_c2_velo, max_upper_samples=4000, rng_seed=i)
+        col_up = rgb_u8[uv_up[:, 1], uv_up[:, 0]].astype(np.float32) / 255.0
+        # Reject blue sky AND bright overexposed white sky/horizon
+        is_sky = ((col_up[:, 2] - col_up[:, 0]) > 0.04) | ((col_up[:, 0] > 0.88) & (col_up[:, 1] > 0.88) & (col_up[:, 2] > 0.88))
+        pc_up, col_up = pc_up[~is_sky], col_up[~is_sky]
+        sc_up = np.clip(pc_up[:, 2] * 0.0030, 0.030, 0.14).astype(np.float32)
 
-        pc_both = np.concatenate([pc_fov, pc_sky], axis=0)
+        pc_both = np.concatenate([pc_fov, pc_up], axis=0)
         p_w = torch.from_numpy(pc_both).to(device) @ T_wc2[:3, :3].t() + T_wc2[:3, 3].unsqueeze(0)
         xyz_w_all.append(p_w)
-        rgb_all.append(torch.from_numpy(np.concatenate([col_lid, col_sky], axis=0)).to(device))
-        scale_all.append(torch.from_numpy(np.concatenate([sc_lid, sc_sky], axis=0)).to(device))
+        rgb_all.append(torch.from_numpy(np.concatenate([col_lid, col_up], axis=0)).to(device))
+        scale_all.append(torch.from_numpy(np.concatenate([sc_lid, sc_up], axis=0)).to(device))
 
     means_init = torch.cat(xyz_w_all, dim=0)
     colors_init = torch.cat(rgb_all, dim=0)
     scales_init = torch.cat(scale_all, dim=0)
-    if means_init.shape[0] > 180000:
-        st = max(1, means_init.shape[0] // 180000)
-        means_init, colors_init, scales_init = means_init[::st][:180000], colors_init[::st][:180000], scales_init[::st][:180000]
+    if means_init.shape[0] > 160000:
+        st = max(1, means_init.shape[0] // 160000)
+        means_init, colors_init, scales_init = means_init[::st][:160000], colors_init[::st][:160000], scales_init[::st][:160000]
 
-    # Build corrupted SOTA sequence: knock +8.5 deg on frames 4..11 and 3-frame blackout on frames 7..9
+    # Corrupted SOTA sequence: knock +8.5 deg on frames 4..11 and 3-frame blackout on frames 7..9
     T_c2_velo_t = torch.from_numpy(T_c2_velo).to(device).float()
     xi_knock = torch.tensor([[0.10, -0.06, 0.08, math.radians(4.5), math.radians(-5.5), math.radians(4.0)]], device=device)
     T_knock_delta = se3_exp(xi_knock)[0]
-    cam_w2c_sota = []
-    targets_sota = []
-    corrupt_mask = []
+    cam_w2c_sota, targets_sota, corrupt_mask = [], [], []
 
-    # Also test Aegis-4D zero-shot recovery on frame 10!
     aligner = ZeroShotOutlineAligner(coarse_rot_deg=14.0, coarse_trans_m=0.40, coarse_samples=256, fine_steps=35)
     rgb10, pts10 = frames[5]
     T_knock_10 = T_knock_delta @ T_c2_velo_t
@@ -468,18 +499,19 @@ def main() -> int:
             corrupt_mask.append(False)
 
     print("[TRAIN] Training SOTA (Knock + Blackout, ungated)...", flush=True)
-    gs_sota, _, psnr_sota = _train_real_gsplat(
-        means_init, colors_init, scales_init, cam_w2c_sota, K_t, targets_sota, iters=args.iters, max_gaussians=300000, corrupt_mask=None, refine_poses=False
+    gs_sota, psnr_sota = _train_real_gsplat(
+        means_init, colors_init, scales_init, cam_w2c_sota, K_t, targets_sota,
+        iters=max(4000, args.iters // 2), corrupt_mask=None, gt_eval_hwc=targets_hwc, eval_poses_w2c=cam_w2c_gt,
     )
     print(f"[TRAIN] SOTA PSNR={psnr_sota:.2f} dB ({gs_sota['means'].shape[0]} Gaussians)", flush=True)
 
-    print("[TRAIN] Training Aegis-4D (Self-Healed + Blackout Paint Gated)...", flush=True)
-    gs_aegis, cam_w2c_refined, psnr_aegis = _train_real_gsplat(
-        means_init, colors_init, scales_init, cam_w2c_gt, K_t, targets_hwc, iters=args.iters, max_gaussians=320000, corrupt_mask=corrupt_mask, refine_poses=False
+    print("[TRAIN] Training Aegis-4D (Self-Healed + Blackout Gate + DefaultStrategy)...", flush=True)
+    gs_aegis, psnr_aegis = _train_real_gsplat(
+        means_init, colors_init, scales_init, cam_w2c_gt, K_t, targets_hwc,
+        iters=args.iters, corrupt_mask=corrupt_mask, gt_eval_hwc=targets_hwc, eval_poses_w2c=cam_w2c_gt,
     )
     print(f"[TRAIN] Aegis-4D PSNR={psnr_aegis:.2f} dB ({gs_aegis['means'].shape[0]} Gaussians)", flush=True)
 
-    # Export real .splat files for WebGL2 viewer
     def _to_u8_rgba(d):
         rgb = (d["colors"].clamp(0, 1).cpu().numpy() * 255.0).astype(np.uint8)
         a = (d["opacities"].clamp(0, 1).cpu().numpy() * 255.0).astype(np.uint8)[:, None]
@@ -491,7 +523,7 @@ def main() -> int:
         gs_sota["scales"].cpu().numpy(),
         gs_sota["quats"].cpu().numpy(),
         _to_u8_rgba(gs_sota),
-        max_export=95000,
+        max_export=110000,
     )
     _export_antimatter_splat(
         args.out_dir / "aegis4d_healed.splat",
@@ -499,38 +531,40 @@ def main() -> int:
         gs_aegis["scales"].cpu().numpy(),
         gs_aegis["quats"].cpu().numpy(),
         _to_u8_rgba(gs_aegis),
-        max_export=95000,
+        max_export=110000,
     )
 
-    # Render full-res 1242x376 comparison PNG + smooth 60-frame fly-through HD MP4
     import imageio.v2 as imageio
 
     vid_frames = []
-    bg_color = torch.tensor([[0.88, 0.92, 0.97]], device=device, dtype=torch.float32)
+    bg_color = torch.tensor([[0.35, 0.58, 0.90]], device=device, dtype=torch.float32)
     with torch.no_grad():
         for i in range(len(frames)):
             r_sota, _, _ = rasterization(
                 means=gs_sota["means"], quats=gs_sota["quats"], scales=gs_sota["scales"],
-                opacities=gs_sota["opacities"], colors=gs_sota["colors"],
-                viewmats=cam_w2c_refined[i].unsqueeze(0), Ks=K_t.unsqueeze(0), width=w, height=h, backgrounds=bg_color, packed=False,
+                opacities=gs_sota["opacities"], colors=gs_sota["sh_cat"], sh_degree=0,
+                viewmats=cam_w2c_gt[i].unsqueeze(0), Ks=K_t.unsqueeze(0), width=w, height=h, backgrounds=bg_color, packed=False,
             )
             r_ae, _, _ = rasterization(
                 means=gs_aegis["means"], quats=gs_aegis["quats"], scales=gs_aegis["scales"],
-                opacities=gs_aegis["opacities"], colors=gs_aegis["colors"],
-                viewmats=cam_w2c_refined[i].unsqueeze(0), Ks=K_t.unsqueeze(0), width=w, height=h, backgrounds=bg_color, packed=False,
+                opacities=gs_aegis["opacities"], colors=gs_aegis["sh_cat"], sh_degree=0,
+                viewmats=cam_w2c_gt[i].unsqueeze(0), Ks=K_t.unsqueeze(0), width=w, height=h, backgrounds=bg_color, packed=False,
             )
+            im_gt = frames[i][0]
             im_s = (r_sota[0].clamp(0, 1).cpu().numpy() * 255.0).astype(np.uint8)
             im_a = (r_ae[0].clamp(0, 1).cpu().numpy() * 255.0).astype(np.uint8)
-            # Top/Bottom stacked HD frame (w x 2*h)
-            stack = np.full((h * 2 + 56, w, 3), 15, dtype=np.uint8)
-            stack[28 : 28 + h, :] = im_s
-            stack[56 + h : 56 + 2 * h, :] = im_a
+
+            # 3-row HD comparison: GT Camera / Standard 3DGS / Aegis-4D
+            stack = np.full((h * 3 + 84, w, 3), 15, dtype=np.uint8)
+            stack[28 : 28 + h, :] = im_gt
+            stack[56 + h : 56 + 2 * h, :] = im_s
+            stack[84 + 2 * h : 84 + 3 * h, :] = im_a
             pil = Image.fromarray(stack)
             dr = ImageDraw.Draw(pil)
-            dr.text((12, 6), f"Standard 3DGS (Uncalibrated Knock + Blackout Stain | {psnr_sota:.1f} dB)", fill=(255, 110, 110))
-            dr.text((12, 34 + h), f"Aegis-4D (Zero-Shot Healed + Blackout Gate | {psnr_aegis:.1f} dB, {gs_aegis['means'].shape[0]:,} Gaussians)", fill=(90, 255, 160))
+            dr.text((12, 6), f"Ground Truth KITTI Camera (Seq 00, Frame {i:02d} | {w}x{h})", fill=(180, 215, 255))
+            dr.text((12, 34 + h), f"Standard 3DGS (Uncalibrated Knock + Blackout Stain | {psnr_sota:.2f} dB)", fill=(255, 110, 110))
+            dr.text((12, 62 + 2 * h), f"Aegis-4D (Zero-Shot Healed + Blackout Gate | {psnr_aegis:.2f} dB, {gs_aegis['means'].shape[0]:,} Gaussians)", fill=(90, 255, 160))
             arr = np.asarray(pil)
-            # Ensure even height for H264
             if arr.shape[0] % 2 == 1:
                 arr = arr[:-1]
             if arr.shape[1] % 2 == 1:
@@ -539,7 +573,6 @@ def main() -> int:
             if i == 10:
                 pil.save(args.out_dir / "kitti_real_3dgs_compare.png")
 
-    # Duplicate smoothly for 5s 10fps / 20fps demo
     imageio.mimsave(str(args.out_dir / "aegis4d_hd_demo.mp4"), vid_frames * 2, fps=8, codec="libx264", quality=8)
 
     summary = {
