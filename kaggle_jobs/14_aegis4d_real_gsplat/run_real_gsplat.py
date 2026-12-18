@@ -192,11 +192,12 @@ def _train_real_gsplat(
     cam_centers = torch.stack([torch.linalg.inv(vm)[:3, 3] for vm in cam_poses_w2c], dim=0)
     scene_scale = float(torch.linalg.norm(cam_centers.max(dim=0).values - cam_centers.min(dim=0).values).clamp_min(2.0).item())
 
-    sh0 = ((colors_init.clamp(0.005, 0.995) - 0.5) / C0).unsqueeze(1).clone().detach()
-    shN = torch.zeros((n_pts, 15, 3), device=dev, dtype=torch.float32)
+    sh0 = torch.logit(colors_init.clamp(0.01, 0.99)).clone().detach()
     quats = torch.zeros((n_pts, 4), device=dev, dtype=torch.float32)
     quats[:, 0] = 1.0
-    log_scales = torch.log(scales_init.clamp(1e-3, 0.15)).unsqueeze(-1).repeat(1, 3).clone().detach()
+    log_scales = torch.log(scales_init.clamp(1e-3, 0.15)).clone().detach()
+    if log_scales.ndim == 1:
+        log_scales = log_scales.unsqueeze(-1).repeat(1, 3)
     opacities_logit = torch.logit(torch.full((n_pts,), 0.25, device=dev, dtype=torch.float32))
 
     params = torch.nn.ParameterDict(
@@ -205,8 +206,7 @@ def _train_real_gsplat(
             "scales": torch.nn.Parameter(log_scales),
             "quats": torch.nn.Parameter(quats),
             "opacities": torch.nn.Parameter(opacities_logit),
-            "sh0": torch.nn.Parameter(sh0),
-            "shN": torch.nn.Parameter(shN),
+            "colors": torch.nn.Parameter(sh0),
         }
     )
 
@@ -217,8 +217,7 @@ def _train_real_gsplat(
         "scales": torch.optim.Adam([params["scales"]], lr=5e-3, eps=1e-15),
         "quats": torch.optim.Adam([params["quats"]], lr=1e-3, eps=1e-15),
         "opacities": torch.optim.Adam([params["opacities"]], lr=5e-2, eps=1e-15),
-        "sh0": torch.optim.Adam([params["sh0"]], lr=2.5e-3, eps=1e-15),
-        "shN": torch.optim.Adam([params["shN"]], lr=2.5e-3 / 20.0, eps=1e-15),
+        "colors": torch.optim.Adam([params["colors"]], lr=1.2e-2, eps=1e-15),
     }
 
     refine_stop = int(iters * 0.56)
@@ -250,21 +249,18 @@ def _train_real_gsplat(
         optimizers["means"].param_groups[0]["lr"] = lr_m
 
         idx = valid_indices[step % len(valid_indices)]
-        sh_deg = 0
-
         vm = cam_poses_w2c[idx]
-        sh_cat = torch.cat([params["sh0"], params["shN"]], dim=1)
         renders, _, info = rasterization(
             means=params["means"],
             quats=params["quats"],
-            scales=torch.exp(params["scales"]),
+            scales=torch.exp(params["scales"]).clamp(1e-3, 0.16),
             opacities=torch.sigmoid(params["opacities"]),
-            colors=sh_cat,
+            colors=torch.sigmoid(params["colors"]),
             viewmats=vm.unsqueeze(0),
             Ks=K_t.unsqueeze(0),
             width=w,
             height=h,
-            sh_degree=sh_deg,
+            sh_degree=None,
             backgrounds=bg_color,
             packed=False,
         )
@@ -303,23 +299,22 @@ def _train_real_gsplat(
     eval_tgts = gt_eval_hwc if gt_eval_hwc is not None else targets_hwc
     eval_vms = eval_poses_w2c if eval_poses_w2c is not None else cam_poses_w2c
     with torch.no_grad():
-        sc = torch.exp(params["scales"])
+        sc = torch.exp(params["scales"]).clamp(1e-3, 0.16)
         op = torch.sigmoid(params["opacities"])
         qn = params["quats"] / torch.linalg.norm(params["quats"], dim=-1, keepdim=True).clamp_min(1e-6)
-        sh_cat = torch.cat([params["sh0"], params["shN"]], dim=1)
-        rgb_dc = (params["sh0"][:, 0, :] * C0 + 0.5).clamp(0.0, 1.0)
+        rgb_dc = torch.sigmoid(params["colors"]).clamp(0.0, 1.0)
         for idx in range(n_f):
             renders, _, _ = rasterization(
                 means=params["means"],
                 quats=qn,
                 scales=sc,
                 opacities=op,
-                colors=sh_cat,
+                colors=rgb_dc,
                 viewmats=eval_vms[idx].unsqueeze(0),
                 Ks=K_t.unsqueeze(0),
                 width=w,
                 height=h,
-                sh_degree=0,
+                sh_degree=None,
                 backgrounds=bg_color,
                 packed=False,
             )
@@ -331,7 +326,6 @@ def _train_real_gsplat(
         "quats": qn.detach(),
         "scales": sc.detach(),
         "opacities": op.detach(),
-        "sh_cat": sh_cat.detach(),
         "colors": rgb_dc.detach(),
     }, float(sum(psnrs) / max(len(psnrs), 1))
 
@@ -450,6 +444,20 @@ def main() -> int:
         pc_fov = pc[fov]
         col_lid = rgb_u8[v[fov], u[fov]].astype(np.float32) / 255.0
         sc_lid = np.clip(pc_fov[:, 2] * 0.0030, 0.025, 0.14).astype(np.float32)
+        sc_lid_3 = np.repeat(sc_lid[:, None], 3, axis=1)
+
+        # Dense flat road-pancake grid filling 30-100cm Velodyne ring gaps
+        g_mask = (pc_fov[:, 1] > 1.25) & (pc_fov[:, 1] < 2.15) & (pc_fov[:, 2] < 28.0) & (np.abs(pc_fov[:, 0]) < 4.5)
+        y_road = float(np.median(pc_fov[g_mask, 1])) if int(g_mask.sum()) > 50 else 1.65
+        gx, gz = np.meshgrid(np.linspace(-4.2, 4.2, 65, dtype=np.float32), np.linspace(3.0, 26.0, 90, dtype=np.float32))
+        gx, gz = gx.reshape(-1), gz.reshape(-1)
+        gy = np.full_like(gx, y_road)
+        ug = np.round(K_kitti[0, 0] * (gx / gz) + K_kitti[0, 2]).astype(np.int32)
+        vg = np.round(K_kitti[1, 1] * (gy / gz) + K_kitti[1, 2]).astype(np.int32)
+        gfov = (ug >= 0) & (ug < w) & (vg >= 0) & (vg < h)
+        pc_road = np.stack([gx[gfov], gy[gfov], gz[gfov]], axis=-1)
+        col_road = rgb_u8[vg[gfov], ug[gfov]].astype(np.float32) / 255.0
+        sc_road_3 = np.tile(np.array([[0.10, 0.015, 0.10]], dtype=np.float32), (pc_road.shape[0], 1))
 
         pc_up, uv_up = _fit_metric_depth_from_lidar(inv_d, pts_xyz, K_kitti, T_c2_velo, max_upper_samples=4000, rng_seed=i)
         col_up = rgb_u8[uv_up[:, 1], uv_up[:, 0]].astype(np.float32) / 255.0
@@ -457,12 +465,13 @@ def main() -> int:
         is_sky = ((col_up[:, 2] - col_up[:, 0]) > 0.04) | ((col_up[:, 0] > 0.88) & (col_up[:, 1] > 0.88) & (col_up[:, 2] > 0.88))
         pc_up, col_up = pc_up[~is_sky], col_up[~is_sky]
         sc_up = np.clip(pc_up[:, 2] * 0.0030, 0.030, 0.14).astype(np.float32)
+        sc_up_3 = np.repeat(sc_up[:, None], 3, axis=1)
 
-        pc_both = np.concatenate([pc_fov, pc_up], axis=0)
+        pc_both = np.concatenate([pc_fov, pc_road, pc_up], axis=0)
         p_w = torch.from_numpy(pc_both).to(device) @ T_wc2[:3, :3].t() + T_wc2[:3, 3].unsqueeze(0)
         xyz_w_all.append(p_w)
-        rgb_all.append(torch.from_numpy(np.concatenate([col_lid, col_up], axis=0)).to(device))
-        scale_all.append(torch.from_numpy(np.concatenate([sc_lid, sc_up], axis=0)).to(device))
+        rgb_all.append(torch.from_numpy(np.concatenate([col_lid, col_road, col_up], axis=0)).to(device))
+        scale_all.append(torch.from_numpy(np.concatenate([sc_lid_3, sc_road_3, sc_up_3], axis=0)).to(device))
 
     means_init = torch.cat(xyz_w_all, dim=0)
     colors_init = torch.cat(rgb_all, dim=0)
@@ -542,12 +551,12 @@ def main() -> int:
         for i in range(len(frames)):
             r_sota, _, _ = rasterization(
                 means=gs_sota["means"], quats=gs_sota["quats"], scales=gs_sota["scales"],
-                opacities=gs_sota["opacities"], colors=gs_sota["sh_cat"], sh_degree=0,
+                opacities=gs_sota["opacities"], colors=gs_sota["colors"], sh_degree=None,
                 viewmats=cam_w2c_gt[i].unsqueeze(0), Ks=K_t.unsqueeze(0), width=w, height=h, backgrounds=bg_color, packed=False,
             )
             r_ae, _, _ = rasterization(
                 means=gs_aegis["means"], quats=gs_aegis["quats"], scales=gs_aegis["scales"],
-                opacities=gs_aegis["opacities"], colors=gs_aegis["sh_cat"], sh_degree=0,
+                opacities=gs_aegis["opacities"], colors=gs_aegis["colors"], sh_degree=None,
                 viewmats=cam_w2c_gt[i].unsqueeze(0), Ks=K_t.unsqueeze(0), width=w, height=h, backgrounds=bg_color, packed=False,
             )
             im_gt = frames[i][0]

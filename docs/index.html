@@ -3,413 +3,341 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Aegis-BEV &amp; Aegis-4D | Self-Calibrating 3D BEV Perception &amp; TensorRT 10.9 Runtime</title>
+  <title>Aegis-BEV &amp; Aegis-4D: Observability-Gated SE(3) Self-Calibration &amp; 3DGS</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]});"></script>
   <style>
     :root {
-      --bg: #06090f;
-      --bg-soft: #0a101b;
-      --card: rgba(14, 21, 35, 0.78);
-      --card-solid: #0e1523;
-      --card-2: #141e31;
-      --border: rgba(148, 163, 184, 0.14);
-      --border-hi: rgba(56, 189, 248, 0.36);
-      --text: #eef2f9;
-      --muted: #94a3b8;
-      --dim: #64748b;
-      --accent: #38bdf8;
-      --green: #34d399;
-      --amber: #fbbf24;
-      --red: #f87171;
-      --pink: #f472b6;
+      --paper: #faf9f5;
+      --surface: #ffffff;
+      --surface-alt: #f3f1ea;
+      --ink: #111827;
+      --ink-2: #374151;
+      --muted: #6b7280;
+      --rule: #e2dfd5;
+      --rule-strong: #cbd5e1;
+
+      /* Multi-tonal semantic colors */
+      --cam: #1d4ed8;      /* Cobalt: Camera / Monocular */
+      --lidar: #d97706;    /* Amber: LiDAR Geometry */
+      --knock: #dc2626;    /* Crimson: Knock / Failure */
+      --aegis: #059669;    /* Emerald: Fisher-Gated Aegis */
+      --cuda: #4f46e5;     /* Indigo: CUDA / TensorRT */
+
+      --serif: "Newsreader", Georgia, "Times New Roman", serif;
       --sans: "Inter", system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      --display: "Space Grotesk", "Inter", system-ui, sans-serif;
-      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      --radius: 16px;
+      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
     }
 
     * { box-sizing: border-box; }
     html { scroll-behavior: smooth; }
     body {
       margin: 0;
+      background: var(--paper);
+      color: var(--ink);
       font-family: var(--sans);
-      color: var(--text);
-      background-color: var(--bg);
-      background-image:
-        radial-gradient(1100px 560px at 12% -6%, rgba(56, 189, 248, 0.11), transparent 60%),
-        radial-gradient(900px 480px at 88% 2%, rgba(52, 211, 153, 0.08), transparent 58%),
-        linear-gradient(to bottom, rgba(255, 255, 255, 0.015) 1px, transparent 1px),
-        linear-gradient(to right, rgba(255, 255, 255, 0.015) 1px, transparent 1px);
-      background-size: 100% 100%, 100% 100%, 48px 48px, 48px 48px;
-      line-height: 1.6;
+      line-height: 1.68;
       -webkit-font-smoothing: antialiased;
     }
-
-    a { color: var(--accent); text-decoration: none; }
+    a { color: var(--cam); text-decoration: none; }
     a:hover { text-decoration: underline; }
     code {
       font-family: var(--mono);
-      font-size: 0.85em;
-      padding: 2px 6px;
-      border-radius: 6px;
-      background: rgba(56, 189, 248, 0.09);
-      border: 1px solid rgba(56, 189, 248, 0.18);
-      color: #bae6fd;
+      font-size: 0.84em;
+      background: var(--surface-alt);
+      border: 1px solid var(--rule);
+      padding: 1px 5px;
+      border-radius: 4px;
+      color: var(--ink);
     }
 
-    /* ---------- Sticky Glass Navbar ---------- */
-    .nav-shell {
+    /* Top Minimal Academic Header Bar */
+    .topbar {
       position: sticky;
       top: 0;
-      z-index: 50;
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      background: rgba(6, 9, 15, 0.78);
-      border-bottom: 1px solid var(--border);
+      z-index: 40;
+      background: rgba(250, 249, 245, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--rule);
     }
-    .nav-inner {
-      max-width: 1260px;
+    .topbar-inner {
+      max-width: 1120px;
       margin: 0 auto;
-      padding: 12px 24px;
+      padding: 11px 22px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
+      gap: 14px;
     }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-family: var(--display);
+    .topbar-brand {
+      font-family: var(--serif);
       font-weight: 700;
       font-size: 1.05rem;
-      letter-spacing: -0.01em;
-      color: var(--text);
-      text-decoration: none;
+      color: var(--ink);
     }
-    .brand:hover { text-decoration: none; }
-    .brand-dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      background: linear-gradient(135deg, var(--accent), var(--green));
-      box-shadow: 0 0 12px rgba(56, 189, 248, 0.75);
-    }
-    .nav-links {
+    .topbar-links {
       display: flex;
-      align-items: center;
-      gap: 22px;
-      font-size: 0.87rem;
-      color: var(--muted);
+      gap: 20px;
+      font-size: 0.86rem;
+      font-weight: 500;
     }
-    .nav-links a { color: var(--muted); font-weight: 500; transition: color 0.15s; }
-    .nav-links a:hover { color: var(--text); text-decoration: none; }
-    .nav-actions { display: flex; align-items: center; gap: 10px; }
-    @media (max-width: 860px) { .nav-links { display: none; } }
+    .topbar-links a { color: var(--ink-2); }
+    .topbar-links a:hover { color: var(--cam); text-decoration: none; }
+    @media (max-width: 820px) { .topbar-links { display: none; } }
 
-    .btn {
+    .container { max-width: 1120px; margin: 0 auto; padding: 38px 22px 76px; }
+
+    /* Paper Title Block */
+    .paper-header {
+      text-align: center;
+      max-width: 900px;
+      margin: 0 auto 30px;
+    }
+    .venue-tag {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--aegis);
+      background: #ecfdf5;
+      border: 1px solid #a7f3d0;
+      padding: 4px 12px;
+      border-radius: 999px;
+      margin-bottom: 14px;
+    }
+    h1 {
+      font-family: var(--serif);
+      font-size: clamp(1.95rem, 3.8vw, 2.85rem);
+      line-height: 1.14;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin: 0 0 14px;
+      color: var(--ink);
+    }
+    .authors {
+      font-size: 1.02rem;
+      color: var(--ink-2);
+      margin: 0 0 6px;
+    }
+    .affil {
+      font-size: 0.88rem;
+      color: var(--muted);
+      margin: 0 0 20px;
+    }
+    .action-bar {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .pill-btn {
       display: inline-flex;
       align-items: center;
       gap: 7px;
-      font-family: var(--sans);
-      font-weight: 600;
-      font-size: 0.85rem;
-      padding: 9px 15px;
-      border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--card-2);
-      color: var(--text);
-      cursor: pointer;
-      transition: all 0.18s ease;
-      text-decoration: none;
-      white-space: nowrap;
-    }
-    .btn:hover { border-color: var(--border-hi); transform: translateY(-1px); text-decoration: none; }
-    .btn-primary {
-      background: linear-gradient(135deg, #38bdf8, #34d399);
-      color: #03111c;
-      border-color: transparent;
-      font-weight: 700;
-      box-shadow: 0 6px 24px rgba(56, 189, 248, 0.24);
-    }
-    .btn-primary:hover { box-shadow: 0 8px 28px rgba(52, 211, 153, 0.32); border-color: transparent; }
-    .btn-ghost { background: rgba(14, 21, 35, 0.72); }
-
-    /* ---------- Main Container ---------- */
-    .wrap { max-width: 1260px; margin: 0 auto; padding: 36px 24px 80px; }
-
-    /* ---------- Hero Stage ---------- */
-    .hero {
-      display: grid;
-      grid-template-columns: 1.05fr 1.15fr;
-      gap: 32px;
-      align-items: center;
-      margin-bottom: 30px;
-    }
-    @media (max-width: 980px) { .hero { grid-template-columns: 1fr; } }
-
-    .pill-row { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 16px; }
-    .pill {
-      font-family: var(--mono);
-      font-size: 11px;
-      font-weight: 500;
-      padding: 4px 10px;
+      padding: 9px 16px;
       border-radius: 999px;
-      background: rgba(56, 189, 248, 0.08);
-      border: 1px solid rgba(56, 189, 248, 0.22);
-      color: #7dd3fc;
+      font-size: 0.86rem;
+      font-weight: 600;
+      border: 1px solid var(--rule-strong);
+      background: var(--surface);
+      color: var(--ink);
+      transition: all 0.15s ease;
     }
-    .pill.emerald {
-      background: rgba(52, 211, 153, 0.08);
-      border-color: rgba(52, 211, 153, 0.25);
-      color: #6ee7b7;
+    .pill-btn:hover { border-color: var(--ink); text-decoration: none; transform: translateY(-1px); }
+    .pill-btn.primary {
+      background: var(--ink);
+      color: #ffffff;
+      border-color: var(--ink);
+    }
+    .pill-btn.emerald {
+      background: #ecfdf5;
+      color: #065f46;
+      border-color: #6ee7b7;
     }
 
-    h1 {
-      font-family: var(--display);
-      font-size: clamp(2rem, 3.6vw, 3.05rem);
-      line-height: 1.08;
-      letter-spacing: -0.03em;
-      margin: 0 0 16px;
+    /* Teaser Figure + TL;DR */
+    .teaser-box {
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-radius: 14px;
+      padding: 18px;
+      box-shadow: 0 6px 24px rgba(17, 24, 39, 0.05);
+      margin-bottom: 34px;
     }
-    .grad-text {
-      background: linear-gradient(120deg, #f8fafc 20%, #38bdf8 62%, #34d399 100%);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-    .hero-sub {
-      color: var(--muted);
-      font-size: 1rem;
-      max-width: 590px;
-      margin: 0 0 22px;
-    }
-    .hero-ctas { display: flex; flex-wrap: wrap; gap: 10px; }
-
-    /* Media Stage */
-    .stage-card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 14px;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
-    }
-    .stage-head {
-      display: flex;
+    .teaser-grid {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 22px;
       align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 10px;
     }
-    .stage-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
-    .stage-tab {
+    @media (max-width: 900px) { .teaser-grid { grid-template-columns: 1fr; } }
+
+    .media-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .m-tab {
       font-family: var(--mono);
       font-size: 11.5px;
-      padding: 6px 10px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--card-2);
-      color: var(--muted);
+      padding: 5px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--rule-strong);
+      background: var(--surface-alt);
+      color: var(--ink-2);
       cursor: pointer;
-      transition: all 0.15s;
     }
-    .stage-tab.active {
-      background: rgba(56, 189, 248, 0.16);
-      border-color: var(--accent);
-      color: var(--text);
+    .m-tab.active {
+      background: var(--ink);
+      color: #fff;
+      border-color: var(--ink);
       font-weight: 600;
     }
-    .stage-viewport {
-      position: relative;
-      border-radius: 11px;
+    .viewport {
+      background: #0b0f17;
+      border-radius: 10px;
       overflow: hidden;
-      background: #020408;
-      border: 1px solid rgba(148, 163, 184, 0.16);
       aspect-ratio: 16 / 9;
       display: flex;
       align-items: center;
       justify-content: center;
+      border: 1px solid var(--rule);
     }
-    .stage-viewport video,
-    .stage-viewport img {
-      width: 100%;
-      height: 100%;
-      object-fit: contain;
-      display: block;
+    .viewport video, .viewport img { width: 100%; height: 100%; object-fit: contain; display: block; }
+    .tldr-card h2 {
+      font-family: var(--serif);
+      font-size: 1.35rem;
+      margin: 0 0 10px;
+      border: none;
+      padding: 0;
     }
-    .stage-cap {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-      margin-top: 10px;
-      font-size: 0.8rem;
-      color: var(--muted);
+    .tldr-list {
+      margin: 12px 0 0;
+      padding-left: 18px;
+      font-size: 0.92rem;
+      color: var(--ink-2);
     }
-    .stage-cap strong { color: var(--text); font-weight: 600; }
+    .tldr-list li { margin-bottom: 8px; }
 
-    /* ---------- KPI Strip ---------- */
-    .kpi-grid {
+    /* Key Results Bar (Multi-Tonal) */
+    .summary-strip {
       display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 12px;
       margin-bottom: 48px;
     }
-    @media (max-width: 1060px) { .kpi-grid { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); } }
-    .kpi {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 16px 18px;
-      position: relative;
-      overflow: hidden;
+    @media (max-width: 860px) { .summary-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .stat {
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-top: 3px solid var(--cam);
+      border-radius: 10px;
+      padding: 14px 16px;
     }
-    .kpi::before {
-      content: "";
-      position: absolute;
-      inset: 0 0 auto 0;
-      height: 2px;
-      background: linear-gradient(90deg, rgba(56, 189, 248, 0.65), rgba(52, 211, 153, 0.55));
-      opacity: 0.7;
-    }
-    .kpi-label {
+    .stat.s-aegis { border-top-color: var(--aegis); }
+    .stat.s-cuda { border-top-color: var(--cuda); }
+    .stat.s-lidar { border-top-color: var(--lidar); }
+    .stat-num {
       font-family: var(--mono);
-      font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--dim);
-    }
-    .kpi-val {
-      font-family: var(--mono);
-      font-variant-numeric: tabular-nums;
-      font-size: 1.42rem;
+      font-size: 1.35rem;
       font-weight: 700;
-      color: var(--green);
-      margin: 6px 0 4px;
-      letter-spacing: -0.02em;
+      color: var(--ink);
     }
-    .kpi-sub { font-size: 0.8rem; color: var(--muted); line-height: 1.35; }
+    .stat-lbl { font-size: 0.8rem; color: var(--muted); margin-top: 3px; line-height: 1.35; }
 
-    /* ---------- Section Headers & Cards ---------- */
-    section { margin-bottom: 54px; scroll-margin-top: 96px; }
-    .sec-head {
-      display: flex;
-      align-items: flex-end;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 12px;
-      margin-bottom: 18px;
+    /* Editorial Sections */
+    section { margin-bottom: 56px; scroll-margin-top: 84px; }
+    .sec-title {
+      font-family: var(--serif);
+      font-size: 1.65rem;
+      font-weight: 700;
+      margin: 0 0 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--rule);
     }
-    .sec-kicker {
-      font-family: var(--mono);
-      font-size: 11.5px;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: var(--accent);
-      margin-bottom: 4px;
-    }
-    h2 {
-      font-family: var(--display);
-      font-size: 1.55rem;
-      letter-spacing: -0.02em;
-      margin: 0;
-    }
-    .sec-desc { font-size: 0.9rem; color: var(--muted); max-width: 680px; margin: 4px 0 0; }
-
-    .card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 20px;
+    .lead {
+      font-size: 1rem;
+      color: var(--ink-2);
+      max-width: 880px;
+      margin: 0 0 20px;
     }
 
-    /* ---------- Real Visuals Gallery ---------- */
-    .gallery-2 {
+    .figure-card {
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-radius: 12px;
+      padding: 18px;
+      margin-bottom: 20px;
+    }
+    .figure-card svg, .figure-card img { width: 100%; height: auto; display: block; border-radius: 8px; }
+    .fig-cap {
+      margin-top: 12px;
+      font-size: 0.88rem;
+      color: var(--ink-2);
+      border-top: 1px solid var(--rule);
+      padding-top: 10px;
+    }
+    .fig-cap strong { color: var(--ink); }
+
+    /* Two-Track Comparison Cards (Aegis-BEV vs Aegis-4D) */
+    .split-2 {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 18px;
-      margin-bottom: 18px;
+      margin-bottom: 22px;
     }
-    @media (max-width: 860px) { .gallery-2 { grid-template-columns: 1fr; } }
+    @media (max-width: 860px) { .split-2 { grid-template-columns: 1fr; } }
 
-    .vis-card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-      transition: border-color 0.2s, transform 0.2s;
+    .method-card {
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-radius: 12px;
+      padding: 18px 20px;
     }
-    .vis-card:hover { border-color: var(--border-hi); transform: translateY(-2px); }
-    .vis-img-wrap {
-      position: relative;
-      background: #04070d;
-      border-bottom: 1px solid var(--border);
-      cursor: zoom-in;
-      overflow: hidden;
-    }
-    .vis-img-wrap img { width: 100%; display: block; object-fit: cover; }
-    .zoom-hint {
-      position: absolute;
-      right: 10px;
-      bottom: 10px;
+    .method-badge {
       font-family: var(--mono);
       font-size: 11px;
-      padding: 4px 8px;
-      border-radius: 6px;
-      background: rgba(6, 9, 15, 0.85);
-      border: 1px solid var(--border);
-      color: var(--text);
+      font-weight: 600;
+      text-transform: uppercase;
+      padding: 3px 8px;
+      border-radius: 4px;
+      display: inline-block;
+      margin-bottom: 8px;
     }
-    .vis-body { padding: 16px 18px; }
-    .vis-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      flex-wrap: wrap;
-      margin-bottom: 6px;
+    .mb-bev { background: #eef2ff; color: var(--cuda); border: 1px solid #c7d2fe; }
+    .mb-4d { background: #ecfdf5; color: var(--aegis); border: 1px solid #a7f3d0; }
+    .method-card h3 { font-family: var(--serif); font-size: 1.25rem; margin: 0 0 8px; }
+    .method-card p { font-size: 0.9rem; color: var(--ink-2); margin: 0 0 10px; }
+    .eq-box {
+      background: var(--surface-alt);
+      border: 1px solid var(--rule);
+      border-radius: 8px;
+      padding: 10px 14px;
+      overflow-x: auto;
+      font-size: 0.92rem;
     }
-    .vis-title { font-family: var(--display); font-size: 1.05rem; font-weight: 700; margin: 0; }
-    .vis-metric {
-      font-family: var(--mono);
-      font-size: 11.5px;
-      padding: 3px 9px;
-      border-radius: 999px;
-      background: rgba(52, 211, 153, 0.12);
-      border: 1px solid rgba(52, 211, 153, 0.28);
-      color: var(--green);
-    }
-    .vis-desc { margin: 0; font-size: 0.86rem; color: var(--muted); }
 
-    /* ---------- Architecture SVG ---------- */
-    .arch-card { padding: 22px; overflow-x: auto; }
-    .arch-svg { width: 100%; min-width: 780px; height: auto; display: block; }
-
-    /* ---------- Publication Tables ---------- */
-    .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+    /* Booktabs Benchmark Tables */
+    .tab-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
     .tab-btn {
       font-family: var(--mono);
       font-size: 12px;
-      padding: 8px 13px;
-      border-radius: 9px;
-      border: 1px solid var(--border);
-      background: var(--card-2);
-      color: var(--muted);
+      padding: 7px 12px;
+      border-radius: 7px;
+      border: 1px solid var(--rule-strong);
+      background: var(--surface-alt);
+      color: var(--ink-2);
       cursor: pointer;
-      transition: all 0.15s;
     }
-    .tab-btn:hover { border-color: var(--border-hi); color: var(--text); }
     .tab-btn.active {
-      background: linear-gradient(135deg, rgba(56, 189, 248, 0.22), rgba(52, 211, 153, 0.16));
-      border-color: var(--accent);
-      color: var(--text);
-      font-weight: 700;
+      background: var(--ink);
+      color: #ffffff;
+      border-color: var(--ink);
+      font-weight: 600;
     }
-    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: #090e18; }
+    .table-wrap { overflow-x: auto; border: 1px solid var(--rule); border-radius: 10px; background: var(--surface); }
     table {
       width: 100%;
       border-collapse: collapse;
@@ -417,368 +345,412 @@
       font-variant-numeric: tabular-nums;
       font-size: 0.81rem;
     }
-    th, td { padding: 11px 13px; border-bottom: 1px solid rgba(148, 163, 184, 0.1); text-align: left; }
+    th, td { padding: 10px 13px; border-bottom: 1px solid var(--rule); text-align: left; }
     th {
-      color: var(--muted);
-      font-weight: 600;
-      background: #0f1727;
+      background: var(--surface-alt);
+      color: var(--ink-2);
       font-size: 0.75rem;
       text-transform: uppercase;
       letter-spacing: 0.04em;
     }
     tr:last-child td { border-bottom: none; }
-    tr:hover td { background: rgba(56, 189, 248, 0.05); }
-    tr.highlight-row td { background: rgba(52, 211, 153, 0.06); }
-    .good { color: var(--green); font-weight: 700; }
-    .warn { color: var(--amber); }
-    .bad { color: var(--red); }
+    tr.hi td { background: #ecfdf5; font-weight: 600; }
+    .good { color: var(--aegis); font-weight: 700; }
 
-    /* ---------- Trajectories & Sandbox Grids ---------- */
-    .two-col { display: grid; grid-template-columns: 1.25fr 1fr; gap: 20px; }
-    .sandbox-grid { display: grid; grid-template-columns: 1.3fr 1fr; gap: 22px; }
-    @media (max-width: 920px) {
-      .two-col, .sandbox-grid { grid-template-columns: 1fr; }
-    }
-    canvas {
+    /* Visual Gallery */
+    .zoomable { cursor: zoom-in; border: 1px solid var(--rule); }
+    .two-col { display: grid; grid-template-columns: 1.2fr 1fr; gap: 20px; }
+    @media (max-width: 900px) { .two-col { grid-template-columns: 1fr; } }
+
+    /* Trajectory + Sandbox Canvases */
+    .plot-canvas {
       width: 100%;
       height: auto;
-      background: #05080f;
-      border: 1px solid var(--border);
-      border-radius: 12px;
+      background: #ffffff;
+      border: 1px solid var(--rule);
+      border-radius: 10px;
       display: block;
     }
-    .note { font-size: 0.85rem; color: var(--muted); margin: 10px 0 0; }
-
-    .ctrl { margin-bottom: 14px; }
-    .ctrl label { display: flex; justify-content: space-between; font-size: 0.84rem; color: var(--muted); margin-bottom: 5px; }
-    .ctrl strong { font-family: var(--mono); color: var(--text); }
-    .ctrl input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
-    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
-    .ctrl-btn {
-      cursor: pointer;
-      font-family: var(--mono);
-      font-size: 0.8rem;
-      padding: 8px 12px;
-      border-radius: 9px;
-      border: 1px solid var(--border);
-      background: var(--card-2);
-      color: var(--text);
-      transition: all 0.15s;
-    }
-    .ctrl-btn:hover { border-color: var(--accent); }
-    .ctrl-btn.primary { background: #0ea5e9; color: #04111d; font-weight: 700; border-color: #0ea5e9; }
-    .ctrl-btn.danger.active { background: var(--red); color: #190404; font-weight: 700; border-color: var(--red); }
-    .ctrl-btn.amber.active { background: var(--amber); color: #1f1402; font-weight: 700; border-color: var(--amber); }
-
-    .meter-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin-top: 12px; }
-    .meter { background: #090e18; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--border); }
-    .meter .m-lbl { font-family: var(--mono); font-size: 10.5px; color: var(--dim); text-transform: uppercase; }
-    .meter .m-val { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 13.5px; font-weight: 700; margin-top: 3px; }
-
-    /* ---------- Perfetto / Repro Bottom Split ---------- */
-    .code-box {
-      position: relative;
-      background: #05080f;
-      padding: 14px 16px;
+    .sim-canvas {
+      width: 100%;
+      height: auto;
+      background: #0b1120;
+      border: 1px solid var(--rule-strong);
       border-radius: 10px;
-      border: 1px solid var(--border);
+      display: block;
+    }
+
+    .ctrl { margin-bottom: 12px; }
+    .ctrl label { display: flex; justify-content: space-between; font-size: 0.84rem; color: var(--ink-2); margin-bottom: 4px; }
+    .ctrl input[type="range"] { width: 100%; accent-color: var(--cam); }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+    .ctrl-btn {
       font-family: var(--mono);
       font-size: 12px;
-      color: #93c5fd;
-      overflow-x: auto;
-      margin: 12px 0 0;
-    }
-    .copy-btn {
-      position: absolute;
-      top: 9px;
-      right: 9px;
-      font-family: var(--mono);
-      font-size: 11px;
-      padding: 4px 9px;
-      border-radius: 6px;
-      border: 1px solid var(--border);
-      background: var(--card-2);
-      color: var(--text);
+      padding: 8px 12px;
+      border-radius: 7px;
+      border: 1px solid var(--rule-strong);
+      background: var(--surface-alt);
+      color: var(--ink);
       cursor: pointer;
     }
-    .copy-btn:hover { border-color: var(--accent); }
+    .ctrl-btn.primary { background: var(--cam); color: #fff; border-color: var(--cam); font-weight: 600; }
+    .ctrl-btn.danger.active { background: var(--knock); color: #fff; border-color: var(--knock); font-weight: 600; }
+    .ctrl-btn.amber.active { background: var(--lidar); color: #fff; border-color: var(--lidar); font-weight: 600; }
 
-    /* ---------- Lightbox Modal ---------- */
+    .meter-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .meter { background: var(--surface-alt); padding: 9px 10px; border-radius: 8px; border: 1px solid var(--rule); }
+    .meter .m-lbl { font-family: var(--mono); font-size: 10.5px; color: var(--muted); text-transform: uppercase; }
+    .meter .m-val { font-family: var(--mono); font-size: 13px; font-weight: 700; margin-top: 2px; color: var(--ink); }
+
+    /* Lightbox */
     .lightbox {
-      position: fixed;
-      inset: 0;
-      z-index: 100;
-      background: rgba(3, 6, 12, 0.92);
-      backdrop-filter: blur(8px);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      padding: 24px;
+      position: fixed; inset: 0; z-index: 100;
+      background: rgba(17, 24, 39, 0.88);
+      display: none; align-items: center; justify-content: center; padding: 24px;
     }
     .lightbox.open { display: flex; }
-    .lightbox-inner {
-      max-width: 1280px;
-      width: 100%;
-      background: var(--card-solid);
-      border: 1px solid var(--border-hi);
-      border-radius: 14px;
-      padding: 14px;
+    .lb-card {
+      max-width: 1220px; width: 100%; background: var(--surface);
+      border-radius: 12px; padding: 14px;
     }
-    .lightbox-inner img { width: 100%; max-height: 78vh; object-fit: contain; display: block; border-radius: 8px; background: #000; }
-    .lightbox-bar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      margin-top: 10px;
-      font-size: 0.88rem;
-      color: var(--muted);
-    }
+    .lb-card img { width: 100%; max-height: 78vh; object-fit: contain; display: block; border-radius: 6px; }
+    .lb-bar { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; font-size: 0.88rem; color: var(--ink-2); }
 
     footer {
-      border-top: 1px solid var(--border);
-      padding-top: 24px;
+      border-top: 1px solid var(--rule);
+      padding-top: 22px;
       display: flex;
       justify-content: space-between;
       flex-wrap: wrap;
-      gap: 12px;
-      font-size: 0.84rem;
-      color: var(--dim);
+      gap: 10px;
+      font-size: 0.85rem;
+      color: var(--muted);
     }
   </style>
 </head>
 <body>
 
-<nav class="nav-shell">
-  <div class="nav-inner">
-    <a class="brand" href="#">
-      <span class="brand-dot"></span>
-      <span>AEGIS-BEV <span style="color:var(--dim);font-weight:500;">/ 4D</span></span>
-    </a>
-    <div class="nav-links">
-      <a href="#visuals">Real Visuals</a>
-      <a href="#architecture">Architecture</a>
-      <a href="#benchmarks">Benchmarks</a>
-      <a href="#trajectories">Trajectories</a>
-      <a href="#sandbox">Gate Sandbox</a>
+<nav class="topbar">
+  <div class="topbar-inner">
+    <a class="topbar-brand" href="#">Aegis-BEV &amp; Aegis-4D</a>
+    <div class="topbar-links">
+      <a href="#problem">Why Robots Fail</a>
+      <a href="#method">Method &amp; Math</a>
+      <a href="#hardware">GPU Execution</a>
+      <a href="#results">Experiments</a>
+      <a href="#sandbox">Live Sandbox</a>
     </div>
-    <div class="nav-actions">
-      <a class="btn btn-ghost" href="https://github.com/pborkar2602-netizen/aegis-bev" target="_blank" rel="noopener">GitHub</a>
-      <a class="btn btn-primary" href="aegis4d.html">Aegis-4D 3DGS Viewer &nearr;</a>
-    </div>
+    <a class="pill-btn primary" style="padding:6px 13px;font-size:0.8rem;" href="aegis4d.html">3D .splat Viewer &nearr;</a>
   </div>
 </nav>
 
-<main class="wrap">
-  <!-- HERO STAGE -->
-  <section class="hero">
-    <div>
-      <div class="pill-row">
-        <span class="pill">TensorRT 10.9 IPluginV3</span>
-        <span class="pill">CUDA sm_75</span>
-        <span class="pill emerald">Float64 SE(3) Lie-EKF (3.55e-15 Parity)</span>
-        <span class="pill">SubT-MRS + KITTI Seq 00</span>
-      </div>
-      <h1><span class="grad-text">Self-Calibrating 3D BEV</span><br/>Under Physical Mount Knocks &amp; Blackout</h1>
-      <p class="hero-sub">
-        Observability-gated 6-DoF Lie-Group SE(3) extrinsic self-calibration fused with precision-weighted BEV occupancy inside a bare-metal CUDA &amp; TensorRT 10.9 runtime — plus zero-shot outline healing for 3D Gaussian Splatting (Aegis-4D).
-      </p>
-      <div class="hero-ctas">
-        <a class="btn btn-primary" href="aegis4d.html">Launch Aegis-4D WebGL2 .splat Viewer &rarr;</a>
-        <a class="btn btn-ghost" href="#benchmarks">Verified Benchmarks</a>
-        <a class="btn btn-ghost" href="assets/perfetto_trace_v2.json" download="aegis_bev_perfetto_trace_v2.json">Perfetto Trace (83 KB)</a>
-      </div>
+<main class="container">
+  <!-- PAPER HEADER -->
+  <header class="paper-header">
+    <div class="venue-tag">IEEE RA-L / ICRA Preprint &middot; Real-Time CUDA &amp; TensorRT 10.9 Runtime</div>
+    <h1>Aegis-BEV &amp; Aegis-4D: Observability-Gated SE(3) Self-Calibration Under Mount Knocks &amp; Camera Blackout</h1>
+    <p class="authors"><strong>Prajwal Borkar</strong></p>
+    <p class="affil">Verified on SubT-MRS (UGV + Boston Dynamics Spot), KITTI Odometry Seq. 00, and Tesla T4 (<code>sm_75</code>)</p>
+    <div class="action-bar">
+      <a class="pill-btn emerald" href="aegis4d.html">Launch Aegis-4D WebGL2 .splat Viewer &rarr;</a>
+      <a class="pill-btn" href="https://github.com/pborkar2602-netizen/aegis-bev" target="_blank" rel="noopener">GitHub Code &amp; C++ Plugins</a>
+      <a class="pill-btn" href="assets/perfetto_trace_v2.json" download="aegis_bev_perfetto_trace_v2.json">Perfetto T4 Trace (.json)</a>
+      <a class="pill-btn" href="#sandbox">Interactive Blackout Gate</a>
     </div>
+  </header>
 
-    <div class="stage-card">
-      <div class="stage-head">
-        <div class="stage-tabs" id="heroStageTabs">
-          <button class="stage-tab active" data-kind="video" data-src="assets/chaos_hud_demo.mp4" data-title="SubT-MRS Chaos HUD (TensorRT FP16)" data-sub="Held-out tunnel rollout under knock, smoke &amp; camera blackout">SubT-MRS Chaos HUD</button>
-          <button class="stage-tab" data-kind="video" data-src="assets/aegis4d_hd_demo.mp4" data-title="Aegis-4D 3DGS Fly-Through (1241x376)" data-sub="Standard 3DGS blackout fog vs Zero-Shot healed Aegis-4D">Aegis-4D 3DGS Demo</button>
-          <button class="stage-tab" data-kind="img" data-src="assets/kitti_seq00_12deg_3way.png" data-title="KITTI Seq 00 &plusmn;12&deg; Zero-Shot Heal" data-sub="1.41&deg; median rotation error where Pose-Opt 3DGS stalls at 11.29&deg;">KITTI &plusmn;12&deg; Zero-Shot</button>
+  <!-- TEASER + TL;DR -->
+  <div class="teaser-box">
+    <div class="teaser-grid">
+      <div>
+        <div class="media-tabs" id="heroStageTabs">
+          <button class="m-tab active" data-kind="video" data-src="assets/chaos_hud_demo.mp4" data-cap="Real held-out SubT-MRS TensorRT FP16 rollout under mount knock, Mie smoke, and total camera blackout.">1. SubT-MRS Chaos Rollout</button>
+          <button class="m-tab" data-kind="video" data-src="assets/aegis4d_hd_demo.mp4" data-cap="Full-frame 1241x376 gsplat fly-through: Standard 3DGS blackout fog vs Aegis-4D healed map.">2. Aegis-4D 3DGS Fly-Through</button>
+          <button class="m-tab" data-kind="img" data-src="assets/kitti_seq00_12deg_3way.png" data-cap="KITTI ±12° severe knock: Pose-Opt 3DGS stalls at 11.29°, Aegis-4D recovers 1.41° median zero-shot.">3. KITTI ±12° Zero-Shot</button>
         </div>
+        <div class="viewport" id="stageViewport">
+          <video controls autoplay muted loop playsinline preload="metadata" src="assets/chaos_hud_demo.mp4"></video>
+        </div>
+        <p id="stageCapText" style="font-size:0.82rem;color:var(--muted);margin:8px 0 0;">Real held-out SubT-MRS TensorRT FP16 rollout under mount knock, Mie smoke, and total camera blackout.</p>
       </div>
-      <div class="stage-viewport" id="stageViewport">
-        <video controls autoplay muted loop playsinline preload="metadata" src="assets/chaos_hud_demo.mp4"></video>
+      <div class="tldr-card">
+        <h2>Plain-English Summary</h2>
+        <p style="font-size:0.93rem;color:var(--ink-2);margin:0;">
+          When a ground or legged robot hits an obstacle, its camera mount shifts by $5^\circ\text{--}12^\circ$. Existing camera&ndash;LiDAR fusion and 3D Gaussian Splatting (3DGS) project pixels onto the wrong 3D points&mdash;and if the camera goes dark in a tunnel, naive calibrators hallucinate drift and paint black fog into the map.
+        </p>
+        <ul class="tldr-list">
+          <li><strong>Zero-Shot Outline Healing:</strong> Aligns LiDAR edges to monocular inverse-depth (Depth Anything V2) to recover $\pm 12^\circ$ knocks with <strong>zero training</strong> ($1.41^\circ$ med vs $11.29^\circ$ stall).</li>
+          <li><strong>$0.0000^\circ$ Blackout Drift:</strong> A visual gradient Fisher gate ($g_{\text{vis}}$) locks Kalman gain $K=0$ and halts 3DGS painting in dark/smoky tunnels.</li>
+          <li><strong>Bare-Metal T4 Speed:</strong> Custom TensorRT 10.9 <code>IPluginV3</code> + <code>float64</code> Lie-EKF runs at <strong>$6.40\text{ ms}$ (INT8) / $7.52\text{ ms}$ (FP16)</strong>; 1-pass 3DGS tracking hits <strong>$224.7\text{ FPS}$</strong>.</li>
+        </ul>
       </div>
-      <div class="stage-cap">
-        <span id="stageCapText"><strong>SubT-MRS Chaos HUD (TensorRT FP16)</strong> &mdash; Held-out tunnel rollout under knock, smoke &amp; camera blackout</span>
-        <a href="aegis4d.html" style="font-family:var(--mono);font-size:11.5px;white-space:nowrap;">Interactive 3D &nearr;</a>
-      </div>
-    </div>
-  </section>
-
-  <!-- EXECUTIVE KPI STRIP -->
-  <div class="kpi-grid">
-    <div class="kpi">
-      <div class="kpi-label">C++ T4 E2E Latency (p50)</div>
-      <div class="kpi-val">6.40 ms / 7.52 ms</div>
-      <div class="kpi-sub">INT8 PTQ 156.3 FPS &middot; FP16 132.9 FPS in TensorRT 10.9</div>
-    </div>
-    <div class="kpi">
-      <div class="kpi-label">Total Blackout Drift</div>
-      <div class="kpi-val">0.0000&deg;</div>
-      <div class="kpi-sub">Fisher observability gate locks K = 0 during dark tunnels</div>
-    </div>
-    <div class="kpi">
-      <div class="kpi-label">3-Seed Clean Occ IoU</div>
-      <div class="kpi-val">0.5306 &plusmn; 0.0035</div>
-      <div class="kpi-sub">Holds 0.5104 &plusmn; 0.0036 across Full Chaos (600 frames)</div>
-    </div>
-    <div class="kpi">
-      <div class="kpi-label">3-Seed SE(3) Calibration</div>
-      <div class="kpi-val">0.046&deg; / 0.114 cm</div>
-      <div class="kpi-sub">Sub-millimeter held-out camera&ndash;LiDAR self-healing</div>
-    </div>
-    <div class="kpi">
-      <div class="kpi-label">KITTI Seq 00 Translation</div>
-      <div class="kpi-val">3.68 cm</div>
-      <div class="kpi-sub">&plusmn;5&deg;/0.1 m protocol (beats CalibNet 4.34 cm baseline)</div>
     </div>
   </div>
 
-  <!-- SECTION 1: REAL VISUAL GALLERY -->
-  <section id="visuals">
-    <div class="sec-head">
-      <div>
-        <div class="sec-kicker">01 / Real Experimental Outputs</div>
-        <h2>Zero-Shot Recovery &amp; Full-Frame 3DGS Evidence</h2>
-        <p class="sec-desc">Actual outputs rendered from KITTI Odometry Seq 00 and SubT-MRS multi-robot logs. Click any figure to inspect at full resolution.</p>
-      </div>
-      <a class="btn btn-ghost" href="aegis4d.html">Open Split-Screen .splat Viewer &nearr;</a>
+  <!-- MULTI-TONAL SUMMARY STRIP -->
+  <div class="summary-strip">
+    <div class="stat s-cuda">
+      <div class="stat-num">6.40 ms / 7.52 ms</div>
+      <div class="stat-lbl">C++ T4 E2E p50 latency (INT8 156.3 FPS / FP16 132.9 FPS)</div>
     </div>
-
-    <div class="gallery-2">
-      <article class="vis-card">
-        <div class="vis-img-wrap" data-zoom="assets/kitti_seq00_12deg_3way.png" data-caption="KITTI Seq 00 &plusmn;12&deg; Zero-Shot Outline Alignment (1.41&deg; median error vs 11.29&deg; Pose-Opt 3DGS stall)">
-          <img src="assets/kitti_seq00_12deg_3way.png" alt="KITTI Seq 00 12-degree zero-shot alignment comparison" loading="lazy" />
-          <span class="zoom-hint">Click to zoom</span>
-        </div>
-        <div class="vis-body">
-          <div class="vis-top">
-            <h3 class="vis-title">KITTI Seq 00 &plusmn;12&deg; Zero-Shot Healing</h3>
-            <span class="vis-metric">1.41&deg; Med vs 11.29&deg; Stall</span>
-          </div>
-          <p class="vis-desc">Severe &plusmn;12&deg; rotational knocks where local photometric pose-optimization stalls are recovered globally via monocular edge/outline alignment before 3DGS mapping.</p>
-        </div>
-      </article>
-
-      <article class="vis-card">
-        <div class="vis-img-wrap" data-zoom="assets/subt_floor01_5deg_3way.png" data-caption="SubT-MRS Tunnel Floor01 &plusmn;5&deg; Extrinsic Self-Calibration (UGV + Boston Dynamics Spot)">
-          <img src="assets/subt_floor01_5deg_3way.png" alt="SubT-MRS Floor01 5-degree calibration visual" loading="lazy" />
-          <span class="zoom-hint">Click to zoom</span>
-        </div>
-        <div class="vis-body">
-          <div class="vis-top">
-            <h3 class="vis-title">SubT-MRS Tunnel &plusmn;5&deg; Recovery</h3>
-            <span class="vis-metric">Sub-Deg Tunnel Alignment</span>
-          </div>
-          <p class="vis-desc">Cross-modal LiDAR silhouette projection re-locked onto dark subterranean tunnel walls without ground-truth extrinsic labels.</p>
-        </div>
-      </article>
+    <div class="stat s-aegis">
+      <div class="stat-num">0.0000&deg;</div>
+      <div class="stat-lbl">Total camera blackout drift across C++ Lie-EKF &amp; all 3DGS robots</div>
     </div>
-
-    <article class="vis-card">
-      <div class="vis-img-wrap" data-zoom="assets/kitti_real_3dgs_compare.png" data-caption="Full-Frame 1241x376 gsplat Comparison: Ground Truth KITTI Photo vs Standard 3DGS (9.05 dB) vs Aegis-4D (13.26 dB, 491,052 Gaussians)">
-        <img src="assets/kitti_real_3dgs_compare.png" alt="Ground Truth vs Standard 3DGS vs Aegis-4D 1241x376 reconstruction" loading="lazy" />
-        <span class="zoom-hint">Click to zoom</span>
-      </div>
-      <div class="vis-body" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px;">
-        <div style="max-width:780px;">
-          <div class="vis-top" style="justify-content:flex-start;">
-            <h3 class="vis-title">Aegis-4D Full-Frame <code>gsplat</code> Reconstruction (1241&times;376)</h3>
-            <span class="vis-metric">491,052 Gaussians &middot; 13.26 vs 9.05 dB</span>
-          </div>
-          <p class="vis-desc">Top: Ground Truth KITTI Frame 10. Middle: Standard ungated 3DGS corrupted by mount knock + 3-frame blackout fog (<code>9.05 dB</code>). Bottom: Aegis-4D Zero-Shot healed + blackout paint gate preserving vehicles, curbs, trees, and building facades (<code>13.26 dB</code>).</p>
-        </div>
-        <a class="btn btn-primary" href="aegis4d.html">Inspect 3D .splat Wipe &rarr;</a>
-      </div>
-    </article>
-  </section>
-
-  <!-- SECTION 2: SYSTEM ARCHITECTURE -->
-  <section id="architecture">
-    <div class="sec-head">
-      <div>
-        <div class="sec-kicker">02 / Runtime Pipeline</div>
-        <h2>Single-Process CUDA &amp; TensorRT 10.9 Architecture</h2>
-        <p class="sec-desc">End-to-end deterministic sensor fusion combining geometric outline alignment, observability-gated Lie-group filtering, and downstream BEV planning.</p>
-      </div>
+    <div class="stat">
+      <div class="stat-num">1.41&deg; vs 11.29&deg;</div>
+      <div class="stat-lbl">KITTI &plusmn;12&deg; zero-shot median recovery vs Pose-Opt 3DGS stall</div>
     </div>
+    <div class="stat s-lidar">
+      <div class="stat-num">0.046&deg; / 0.114 cm</div>
+      <div class="stat-lbl">3-seed held-out SubT-MRS SE(3) calibration error (600 frames)</div>
+    </div>
+  </div>
 
-    <div class="card arch-card">
-      <svg class="arch-svg" viewBox="0 0 1120 250" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Aegis-BEV Architecture Pipeline">
+  <!-- ACT 1: THE PHYSICAL PROBLEM -->
+  <section id="problem">
+    <h2 class="sec-title">1. What Physically Breaks on a Knocked &amp; Blinded Robot</h2>
+    <p class="lead">
+      Multi-sensor perception assumes a rigid factory transform $T_{cl} \in SE(3)$ between the camera and LiDAR. In field robotics (wheeled UGVs, Boston Dynamics Spot), two physical failures break this assumption simultaneously: <strong>mechanical mount knocks</strong> misalign projection rays, and <strong>smoke or darkness</strong> destroys visual gradients while optimizers keep updating blindly.
+    </p>
+
+    <div class="figure-card">
+      <svg viewBox="0 0 1060 280" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Robot sensor rig knock and frustum misalignment diagram">
         <defs>
-          <linearGradient id="gBlue" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.22"/>
-            <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.04"/>
-          </linearGradient>
-          <linearGradient id="gGreen" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stop-color="#34d399" stop-opacity="0.22"/>
-            <stop offset="100%" stop-color="#34d399" stop-opacity="0.04"/>
-          </linearGradient>
-          <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+          <marker id="arrRed" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M0 1 L10 5 L0 9z" fill="#dc2626"/>
+          </marker>
+          <marker id="arrBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M0 1 L10 5 L0 9z" fill="#1d4ed8"/>
+          </marker>
+          <marker id="arrGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M0 1 L10 5 L0 9z" fill="#059669"/>
           </marker>
         </defs>
 
-        <!-- Stage 1 -->
-        <rect x="14" y="34" width="230" height="174" rx="14" fill="url(#gBlue)" stroke="rgba(56,189,248,0.45)" stroke-width="1.3"/>
-        <text x="32" y="64" fill="#7dd3fc" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600">01 / SENSOR STREAM</text>
-        <text x="32" y="88" fill="#eef2f9" font-family="Space Grotesk, sans-serif" font-size="16" font-weight="700">Cam + LiDAR + IMU</text>
-        <text x="32" y="116" fill="#94a3b8" font-family="Inter, sans-serif" font-size="12">&bull; CUDA IMU deskew kernel</text>
-        <text x="32" y="138" fill="#94a3b8" font-family="Inter, sans-serif" font-size="12">&bull; Visual grad energy g_vis</text>
-        <text x="32" y="160" fill="#94a3b8" font-family="Inter, sans-serif" font-size="12">&bull; Handles knock / smoke /</text>
-        <text x="42" y="177" fill="#94a3b8" font-family="Inter, sans-serif" font-size="12">total camera blackout</text>
+        <!-- Panel A: Knocked Rig Geometry -->
+        <rect x="10" y="10" width="510" height="260" rx="10" fill="#faf9f5" stroke="#e2dfd5"/>
+        <text x="26" y="34" fill="#111827" font-family="Newsreader, serif" font-size="15" font-weight="700">A. Mechanical Mount Knock: T_cl Perturbed by &delta;&xi; &isin; se(3)</text>
 
-        <line x1="244" y1="121" x2="290" y2="121" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrow)"/>
+        <!-- Robot Chassis -->
+        <rect x="44" y="165" width="110" height="44" rx="7" fill="#1f2937"/>
+        <circle cx="66" cy="215" r="14" fill="#374151" stroke="#111827" stroke-width="2"/>
+        <circle cx="132" cy="215" r="14" fill="#374151" stroke="#111827" stroke-width="2"/>
+        <!-- LiDAR puck -->
+        <rect x="78" y="143" width="38" height="20" rx="4" fill="#d97706"/>
+        <text x="68" y="136" fill="#b45309" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="600">LiDAR (fixed)</text>
+        <!-- Knocked Camera -->
+        <g transform="translate(128,154) rotate(-14)">
+          <rect x="-10" y="-9" width="22" height="16" rx="3" fill="#dc2626"/>
+        </g>
+        <text x="148" y="88" fill="#dc2626" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="600">Cam knocked &plusmn;12&deg;</text>
 
-        <!-- Stage 2 -->
-        <rect x="294" y="34" width="246" height="174" rx="14" fill="#0d1526" stroke="rgba(148,163,184,0.28)" stroke-width="1.3"/>
-        <text x="312" y="64" fill="#fbbf24" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600">02 / COARSE + FINE HEAL</text>
-        <text x="312" y="88" fill="#eef2f9" font-family="Space Grotesk, sans-serif" font-size="16" font-weight="700">Zero-Shot Outline Aligner</text>
-        <text x="312" y="116" fill="#94a3b8" font-family="Inter, sans-serif" font-size="12">&bull; DepthAnythingV2 + Canny EDT</text>
-        <text x="312" y="138" fill="#94a3b8" font-family="Inter, sans-serif" font-size="12">&bull; Coarse SE(3) outline search</text>
-        <text x="312" y="160" fill="#94a3b8" font-family="Inter, sans-serif" font-size="12">&bull; Breaks 12&deg; local-minima traps</text>
-        <text x="312" y="185" fill="#34d399" font-family="JetBrains Mono, monospace" font-size="11.5">KITTI &plusmn;12&deg;: 1.41&deg; med</text>
+        <!-- Nominal vs Knocked Frustum Rays -->
+        <polygon points="136,154 455,95 455,215" fill="rgba(29,78,216,0.07)" stroke="#1d4ed8" stroke-width="1.3" stroke-dasharray="5,4"/>
+        <polygon points="136,154 435,52 455,165" fill="rgba(220,38,38,0.09)" stroke="#dc2626" stroke-width="1.6"/>
+        <path d="M 270 128 A 140 140 0 0 0 260 95" fill="none" stroke="#dc2626" stroke-width="2" marker-end="url(#arrRed)"/>
+        <text x="275" y="102" fill="#dc2626" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700">&delta;R = 12&deg; ray error</text>
 
-        <line x1="540" y1="121" x2="586" y2="121" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrow)"/>
+        <!-- 3D Tunnel Wall / Obstacle -->
+        <rect x="442" y="65" width="24" height="158" rx="4" fill="#fed7aa" stroke="#d97706" stroke-width="1.5"/>
+        <circle cx="448" cy="115" r="3.5" fill="#d97706"/>
+        <circle cx="448" cy="145" r="3.5" fill="#d97706"/>
+        <circle cx="448" cy="175" r="3.5" fill="#d97706"/>
+        <text x="392" y="242" fill="#b45309" font-family="Inter, sans-serif" font-size="11" font-weight="600">True 3D wall (LiDAR)</text>
+        <text x="26" y="252" fill="#4b5563" font-family="Inter, sans-serif" font-size="11.5">Pixels project onto empty sky/space instead of the wall.</text>
 
-        <!-- Stage 3 -->
-        <rect x="590" y="34" width="268" height="174" rx="14" fill="url(#gGreen)" stroke="rgba(52,211,153,0.48)" stroke-width="1.4"/>
-        <text x="608" y="64" fill="#6ee7b7" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600">03 / C++ RUNTIME CORE</text>
-        <text x="608" y="88" fill="#eef2f9" font-family="Space Grotesk, sans-serif" font-size="16" font-weight="700">TRT 10.9 + Float64 Lie-EKF</text>
-        <text x="608" y="116" fill="#94a3b8" font-family="Inter, sans-serif" font-size="12">&bull; Custom BevScatterPluginV3</text>
-        <text x="608" y="138" fill="#94a3b8" font-family="Inter, sans-serif" font-size="12">&bull; Fisher observability gate (K=0)</text>
-        <text x="608" y="160" fill="#94a3b8" font-family="Inter, sans-serif" font-size="12">&bull; Chi-squared knock detection</text>
-        <text x="608" y="185" fill="#6ee7b7" font-family="JetBrains Mono, monospace" font-size="11.5">0.618 ms EKF | 6.40 ms INT8 E2E</text>
+        <!-- Panel B: Blackout Hallucination vs Fisher Gate -->
+        <rect x="540" y="10" width="510" height="260" rx="10" fill="#faf9f5" stroke="#e2dfd5"/>
+        <text x="556" y="34" fill="#111827" font-family="Newsreader, serif" font-size="15" font-weight="700">B. Camera Blackout: Ungated Drift vs. Fisher Gate (K = 0)</text>
 
-        <line x1="858" y1="121" x2="904" y2="121" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrow)"/>
+        <!-- Dark tunnel box -->
+        <rect x="560" y="54" width="140" height="90" rx="8" fill="#111827"/>
+        <text x="583" y="96" fill="#f9fafb" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600">DARK TUNNEL</text>
+        <text x="586" y="114" fill="#9ca3af" font-family="JetBrains Mono, monospace" font-size="10">g_vis &lt; 5e-4</text>
 
-        <!-- Stage 4 -->
-        <rect x="908" y="34" width="198" height="174" rx="14" fill="#0d1526" stroke="rgba(148,163,184,0.28)" stroke-width="1.3"/>
-        <text x="924" y="64" fill="#7dd3fc" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600">04 / DOWNSTREAM</text>
-        <text x="924" y="88" fill="#eef2f9" font-family="Space Grotesk, sans-serif" font-size="16" font-weight="700">Plan &amp; Map Safely</text>
-        <text x="924" y="116" fill="#94a3b8" font-family="Inter, sans-serif" font-size="12">&bull; Metric BEV A* Planner</text>
-        <text x="924" y="138" fill="#94a3b8" font-family="Inter, sans-serif" font-size="12">&bull; Aegis-4D 3DGS Mapping</text>
-        <text x="924" y="160" fill="#94a3b8" font-family="Inter, sans-serif" font-size="12">&bull; Blackout paint gating</text>
-        <text x="924" y="185" fill="#34d399" font-family="JetBrains Mono, monospace" font-size="11.5">0.0000&deg; Blackout Drift</text>
+        <!-- Split arrows -->
+        <line x1="700" y1="78" x2="770" y2="78" stroke="#dc2626" stroke-width="2" marker-end="url(#arrRed)"/>
+        <line x1="700" y1="120" x2="770" y2="120" stroke="#059669" stroke-width="2" marker-end="url(#arrGreen)"/>
+
+        <!-- Ungated failure box -->
+        <rect x="776" y="52" width="256" height="52" rx="7" fill="#fef2f2" stroke="#fca5a5"/>
+        <text x="788" y="72" fill="#991b1b" font-family="Inter, sans-serif" font-size="11.5" font-weight="700">Standard Network / 3DGS (Ungated)</text>
+        <text x="788" y="91" fill="#b91c1c" font-family="JetBrains Mono, monospace" font-size="10.5">Extrinsic drifts + paints black fog</text>
+
+        <!-- Aegis gate box -->
+        <rect x="776" y="114" width="256" height="58" rx="7" fill="#ecfdf5" stroke="#6ee7b7"/>
+        <text x="788" y="135" fill="#065f46" font-family="Inter, sans-serif" font-size="11.5" font-weight="700">Aegis Fisher Gate + Paint Lock</text>
+        <text x="788" y="155" fill="#047857" font-family="JetBrains Mono, monospace" font-size="10.5">K = 0 &rArr; 0.0000&deg; drift, +2.0 dB map</text>
+
+        <text x="560" y="210" fill="#374151" font-family="Inter, sans-serif" font-size="12">Because visual gradient energy g_vis collapses in darkness/smoke,</text>
+        <text x="560" y="229" fill="#374151" font-family="Inter, sans-serif" font-size="12">Aegis scales measurement noise R &prop; 1/g_vis&sup2; &rarr; &infin; automatically,</text>
+        <text x="560" y="248" fill="#374151" font-family="Inter, sans-serif" font-size="12">requiring zero oracle flags or dataset-specific thresholds.</text>
+      </svg>
+      <div class="fig-cap">
+        <strong>Figure 1 — Physical Failure Modes.</strong> <em>Left:</em> A physical mount knock ($\delta\xi \in \mathfrak{se}(3)$) rotates camera rays off the true LiDAR wall. <em>Right:</em> Under camera blackout ($g_{\text{vis}} &lt; 5\times 10^{-4}$), ungated methods drift and paint dark fog into 3D maps, whereas Aegis freezes $K=0$ with zero drift.
+      </div>
+    </div>
+  </section>
+
+  <!-- ACT 2: OUR SOLUTION (2 CLEAR TRACKS + BASIN SVG) -->
+  <section id="method">
+    <h2 class="sec-title">2. Two-Track Architecture: Supervised BEV &amp; Zero-Shot 3DGS</h2>
+    <p class="lead">
+      Aegis pairs a <strong>supervised real-time BEV perception + Lie-EKF stack</strong> (<code>Aegis-BEV</code>) for SubT-MRS occupancy &amp; A* path planning with a <strong>calibration-free zero-shot 3DGS tracker</strong> (<code>Aegis-4D</code>) that breaks $\pm 12^\circ$ local-minima traps on unseen robots.
+    </p>
+
+    <div class="split-2">
+      <div class="method-card">
+        <span class="method-badge mb-bev">Track A &middot; Aegis-BEV (Real-Time Perception &amp; Planning)</span>
+        <h3>Precision-Weighted BEV + Float64 Lie-EKF</h3>
+        <p>Truncated ResNet-18 FPN and PointPillars-Tiny predict per-cell log-variances $s_m \in [-6, 6]$ ($\tau_m = e^{-s_m}$), fusing inside a custom TensorRT 10.9 <code>IPluginV3</code> frustum operator while a <code>float64</code> Right-Invariant $SE(3)$ Lie-EKF tracks live extrinsics.</p>
+        <div class="eq-box">
+          $$\mu_{\text{fused}} = \frac{\sum_m \tau_m \mu_m}{\sum_m \tau_m}, \qquad \chi^2 = r^\top (H P H^\top + R(g_{\text{vis}}))^{-1} r &gt; 16.81$$
+        </div>
+      </div>
+
+      <div class="method-card">
+        <span class="method-badge mb-4d">Track B &middot; Aegis-4D (Zero-Shot 3DGS Calibration)</span>
+        <h3>Inverse-Depth NCC + CUDA 3DGS Pose Refiner</h3>
+        <p>Frozen Depth Anything V2 Small (<code>3.53 ms</code> TRT FP16) aligns LiDAR inverse-depth $1/z_i$ via scale-invariant NCC to pull $\pm 12^\circ$ knocks inside the $\pm 2^\circ$ convergence basin, then hands off to bare-metal CUDA <code>sm_75</code> differentiable 3DGS.</p>
+        <div class="eq-box">
+          $$T_{s1} = \arg\max_{T \in SE(3)} \text{NCC}\!\left(\tfrac{1}{z_i},\; d_{\text{cam}}(\pi(T \mathbf{p}_i))\right) \;\xrightarrow{\text{Gate}}\; \min_{\xi \in \mathfrak{se}(3)} \|\mathcal{R}(\mathcal{G}, T) - I_t\|_1$$
+        </div>
+      </div>
+    </div>
+
+    <!-- FIGURE 2: OPTIMIZATION BASIN & BLACKOUT LOCK -->
+    <div class="figure-card">
+      <svg viewBox="0 0 1060 255" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Optimization basin and Fisher blackout gate schematic">
+        <defs>
+          <marker id="arrInd" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M0 1 L10 5 L0 9z" fill="#4f46e5"/>
+          </marker>
+        </defs>
+
+        <!-- Left Plot: Photometric Loss Basin -->
+        <rect x="10" y="10" width="510" height="235" rx="10" fill="#ffffff" stroke="#e2dfd5"/>
+        <text x="26" y="34" fill="#111827" font-family="Newsreader, serif" font-size="14.5" font-weight="700">Why Pose-Opt 3DGS Stalls at &gt;3&deg; vs. Stage-1 Basin Pull</text>
+        <!-- Axes -->
+        <line x1="56" y1="205" x2="490" y2="205" stroke="#94a3b8" stroke-width="1.2"/>
+        <line x1="273" y1="52" x2="273" y2="205" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="4,3"/>
+        <text x="264" y="222" fill="#4b5563" font-family="JetBrains Mono, monospace" font-size="10.5">0&deg;</text>
+        <text x="80" y="222" fill="#dc2626" font-family="JetBrains Mono, monospace" font-size="10.5">-12&deg;</text>
+        <text x="440" y="222" fill="#dc2626" font-family="JetBrains Mono, monospace" font-size="10.5">+12&deg;</text>
+
+        <!-- Photometric L1 landscape (narrow basin + bumpy local minima) -->
+        <path d="M 62 96 Q 98 78, 130 98 T 195 102 Q 222 108, 240 150 Q 258 195, 273 195 Q 288 195, 306 150 Q 324 108, 351 102 T 416 98 Q 448 78, 484 96" fill="none" stroke="#dc2626" stroke-width="2.2"/>
+        <circle cx="445" cy="88" r="5" fill="#dc2626"/>
+        <text x="355" y="72" fill="#dc2626" font-family="Inter, sans-serif" font-size="10.5" font-weight="600">Pose-Opt stalls (11.29&deg;)</text>
+
+        <!-- Stage 1 NCC Pull -->
+        <path d="M 442 96 C 405 140, 345 162, 294 176" fill="none" stroke="#4f46e5" stroke-width="2.4" marker-end="url(#arrInd)"/>
+        <rect x="296" y="138" width="166" height="22" rx="4" fill="#eef2ff" stroke="#c7d2fe"/>
+        <text x="303" y="153" fill="#4338ca" font-family="JetBrains Mono, monospace" font-size="10" font-weight="600">Stage 1 NCC: 12&deg; &rarr; 1.4&deg;</text>
+        <circle cx="273" cy="195" r="5" fill="#059669"/>
+        <text x="172" y="184" fill="#059669" font-family="Inter, sans-serif" font-size="10.5" font-weight="700">Stage 2 CUDA 3DGS</text>
+
+        <!-- Right Plot: Fisher Gate Curve -->
+        <rect x="540" y="10" width="510" height="235" rx="10" fill="#ffffff" stroke="#e2dfd5"/>
+        <text x="556" y="34" fill="#111827" font-family="Newsreader, serif" font-size="14.5" font-weight="700">Fisher Observability Gate: Kalman Gain K vs. Contrast g_vis</text>
+        <line x1="590" y1="205" x2="1020" y2="205" stroke="#94a3b8" stroke-width="1.2"/>
+        <line x1="590" y1="60" x2="590" y2="205" stroke="#94a3b8" stroke-width="1.2"/>
+        <text x="560" y="72" fill="#4b5563" font-family="JetBrains Mono, monospace" font-size="10">K=1</text>
+        <text x="560" y="205" fill="#4b5563" font-family="JetBrains Mono, monospace" font-size="10">K=0</text>
+        <text x="595" y="222" fill="#dc2626" font-family="JetBrains Mono, monospace" font-size="10">Blackout (0)</text>
+        <text x="745" y="222" fill="#d97706" font-family="JetBrains Mono, monospace" font-size="10">Heavy Smoke</text>
+        <text x="935" y="222" fill="#059669" font-family="JetBrains Mono, monospace" font-size="10">Clear View</text>
+
+        <!-- Blackout Lock Zone -->
+        <rect x="591" y="62" width="110" height="142" fill="rgba(220,38,38,0.06)"/>
+        <!-- Smooth Gain Curve -->
+        <path d="M 590 204 L 700 204 C 745 204, 780 96, 860 80 L 1015 76" fill="none" stroke="#059669" stroke-width="2.6"/>
+        <circle cx="645" cy="204" r="4.5" fill="#dc2626"/>
+        <text x="602" y="185" fill="#991b1b" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700">LOCKED K=0</text>
+        <text x="820" y="114" fill="#065f46" font-family="Inter, sans-serif" font-size="11" font-weight="600">Full SE(3) EKF update</text>
+      </svg>
+      <div class="fig-cap">
+        <strong>Figure 2 — Convergence &amp; Observability Guarantee.</strong> <em>Left:</em> Photometric 3DGS loss has narrow local minima; Stage-1 Depth-NCC pulls severe $\pm 12^\circ$ knocks into the global basin. <em>Right:</em> As visual contrast $g_{\text{vis}}$ drops in smoke/blackout, $R \propto g_{\text{vis}}^{-2}$ drives $K \to 0$ cleanly.
+      </div>
+    </div>
+  </section>
+
+  <!-- ACT 3: HARDWARE EXECUTION (GPU KERNEL FLAME CHART) -->
+  <section id="hardware">
+    <h2 class="sec-title">3. Bare-Metal Tesla T4 (<code>sm_75</code>) Kernel Execution</h2>
+    <p class="lead">
+      Every millisecond below was profiled on real Tesla T4 hardware across 1,800 held-out frames using C++17, CUDA <code>sm_75</code>, and TensorRT 10.9 (full Chrome/Perfetto trace downloadable at the top).
+    </p>
+
+    <div class="figure-card">
+      <svg viewBox="0 0 1060 225" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Tesla T4 GPU Kernel Waterfall Latency Breakdown">
+        <text x="16" y="26" fill="#111827" font-family="Newsreader, serif" font-size="15" font-weight="700">Tesla T4 Per-Frame Kernel Waterfall (10 Hz Sensor Budget = 100 ms &rarr; Uses &lt; 8%)</text>
+
+        <!-- Row 1: Aegis-BEV INT8 -->
+        <text x="16" y="64" fill="#111827" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="700">Aegis-BEV INT8</text>
+        <text x="16" y="80" fill="#6b7280" font-family="JetBrains Mono, monospace" font-size="10.5">6.40 ms (156.3 FPS)</text>
+        <!-- Bars: scale 1ms = 52px, x0=195 -->
+        <rect x="195" y="50" width="24" height="32" rx="4" fill="#d97706"/>
+        <rect x="221" y="50" width="275" height="32" rx="4" fill="#4f46e5"/>
+        <rect x="498" y="50" width="32" height="32" rx="4" fill="#059669"/>
+        <text x="234" y="70" fill="#ffffff" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="600">TRT INT8 + IPluginV3 (5.29 ms)</text>
+        <text x="540" y="70" fill="#374151" font-family="JetBrains Mono, monospace" font-size="10.5">IMU 0.47 ms + Lie-EKF 0.62 ms</text>
+
+        <!-- Row 2: Aegis-BEV FP16 -->
+        <text x="16" y="120" fill="#111827" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="700">Aegis-BEV FP16</text>
+        <text x="16" y="136" fill="#6b7280" font-family="JetBrains Mono, monospace" font-size="10.5">7.52 ms (132.9 FPS)</text>
+        <rect x="195" y="106" width="24" height="32" rx="4" fill="#d97706"/>
+        <rect x="221" y="106" width="334" height="32" rx="4" fill="#1d4ed8"/>
+        <rect x="557" y="106" width="32" height="32" rx="4" fill="#059669"/>
+        <text x="238" y="126" fill="#ffffff" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="600">TRT FP16 + IPluginV3 (6.43 ms)</text>
+        <text x="600" y="126" fill="#374151" font-family="JetBrains Mono, monospace" font-size="10.5">p99 = 7.85 ms | 0.5340 Occ IoU</text>
+
+        <!-- Row 3: Aegis-4D 1-Pass -->
+        <text x="16" y="176" fill="#111827" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="700">Aegis-4D Track</text>
+        <text x="16" y="192" fill="#6b7280" font-family="JetBrains Mono, monospace" font-size="10.5">4.45 ms (224.7 FPS)</text>
+        <rect x="195" y="162" width="184" height="32" rx="4" fill="#1d4ed8"/>
+        <rect x="381" y="162" width="6" height="32" rx="2" fill="#d97706"/>
+        <rect x="389" y="162" width="46" height="32" rx="4" fill="#059669"/>
+        <text x="206" y="182" fill="#ffffff" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="600">DA-V2 FP16 (3.53 ms)</text>
+        <text x="446" y="182" fill="#374151" font-family="JetBrains Mono, monospace" font-size="10.5">NCC (0.03 ms) + CUDA 35k 3DGS Render (0.89 ms)</text>
+
+        <!-- Legend -->
+        <rect x="690" y="206" width="10" height="10" rx="2" fill="#d97706"/><text x="705" y="215" fill="#4b5563" font-family="Inter, sans-serif" font-size="10.5">LiDAR/IMU</text>
+        <rect x="780" y="206" width="10" height="10" rx="2" fill="#1d4ed8"/><text x="795" y="215" fill="#4b5563" font-family="Inter, sans-serif" font-size="10.5">TensorRT FP16/INT8</text>
+        <rect x="920" y="206" width="10" height="10" rx="2" fill="#059669"/><text x="935" y="215" fill="#4b5563" font-family="Inter, sans-serif" font-size="10.5">Lie-EKF / 3DGS</text>
       </svg>
     </div>
   </section>
 
-  <!-- SECTION 3: VERIFIED BENCHMARKS -->
-  <section id="benchmarks">
-    <div class="sec-head">
-      <div>
-        <div class="sec-kicker">03 / Empirical Evidence</div>
-        <h2>Verified Quantitative Benchmarks (Phases 1&ndash;4)</h2>
-        <p class="sec-desc">All tables are populated directly from verified Kaggle T4 &amp; SubT-MRS evaluation logs in <code>data.js</code>.</p>
+  <!-- ACT 4: REAL EXPERIMENTAL RESULTS & TABLES -->
+  <section id="results">
+    <h2 class="sec-title">4. Experimental Results &amp; Multi-Seed Ablations</h2>
+    <p class="lead">
+      Visual comparisons across KITTI Odometry and SubT-MRS (click any image to zoom), followed by complete quantitative tables loaded directly from verified evaluation logs.
+    </p>
+
+    <div class="split-2">
+      <div class="figure-card" style="margin-bottom:0;">
+        <img class="zoomable" data-zoom="assets/kitti_seq00_12deg_3way.png" data-caption="KITTI Seq 00 ±12° Zero-Shot: Pose-Opt stalls at 11.29°, Aegis-4D recovers 1.41° median" src="assets/kitti_seq00_12deg_3way.png" alt="KITTI 12-degree zero-shot comparison" loading="lazy" />
+        <div class="fig-cap"><strong>KITTI &plusmn;12&deg; Zero-Shot Heal:</strong> Stage 1 Depth-NCC pulls severe knocks out of local minima (<code>1.41&deg;</code> med vs <code>11.29&deg;</code> Pose-Opt stall).</div>
+      </div>
+      <div class="figure-card" style="margin-bottom:0;">
+        <img class="zoomable" data-zoom="assets/subt_floor01_5deg_3way.png" data-caption="SubT-MRS Floor01 Spot ±5° Calibration" src="assets/subt_floor01_5deg_3way.png" alt="SubT-MRS Floor01 5-degree comparison" loading="lazy" />
+        <div class="fig-cap"><strong>SubT-MRS Tunnel (Boston Dynamics Spot):</strong> Re-locks LiDAR rays onto dark tunnel walls without per-robot extrinsic training.</div>
       </div>
     </div>
 
-    <div class="card">
-      <div class="tabs" id="tableTabs">
+    <div class="figure-card" style="margin-top:18px;">
+      <img class="zoomable" data-zoom="assets/kitti_real_3dgs_compare.png" data-caption="Full-Frame 1241x376 gsplat: Ground Truth vs Standard 3DGS (9.05 dB) vs Aegis-4D (13.26 dB, 491,052 Gaussians)" src="assets/kitti_real_3dgs_compare.png" alt="Full-frame 1241x376 Ground Truth vs Standard 3DGS vs Aegis-4D comparison" loading="lazy" />
+      <div class="fig-cap" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+        <span style="max-width:780px;"><strong>Full-Frame 1241&times;376 <code>gsplat</code> (491,052 Gaussians):</strong> Top: Ground Truth KITTI Frame 10. Middle: Standard 3DGS ruined by knock + blackout fog (<code>9.05 dB</code>). Bottom: Aegis-4D preserves vehicles, curbs, and building facades (<code>13.26 dB</code>).</span>
+        <a class="pill-btn emerald" href="aegis4d.html">Open Interactive .splat Wipe &rarr;</a>
+      </div>
+    </div>
+
+    <div class="figure-card">
+      <div class="tab-bar" id="tableTabs">
         <button class="tab-btn active" data-tab="ablation">6-Model 5-Regime Ablation</button>
         <button class="tab-btn" data-tab="multiseed">3-Seed Mean &plusmn; Std</button>
         <button class="tab-btn" data-tab="kitti">KITTI Seq 00 vs SOTA</button>
@@ -787,44 +759,30 @@
       </div>
       <div class="table-wrap" id="tableHost"></div>
     </div>
-  </section>
 
-  <!-- SECTION 4: TRAJECTORY EXPLORER -->
-  <section id="trajectories">
-    <div class="sec-head">
-      <div>
-        <div class="sec-kicker">04 / SubT-MRS Held-Out Rollouts</div>
-        <h2>Real Trajectory Explorer (5 Zero-Oracle Scenarios)</h2>
-        <p class="sec-desc">Compare Aegis Float64 Lie-EKF against ungated LCCNet across unannounced knocks, heavy Mie smoke, and total camera blackout.</p>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="tabs" id="scenTabs"></div>
+    <!-- Trajectory Explorer -->
+    <div class="figure-card">
+      <h3 style="font-family:var(--serif);font-size:1.25rem;margin:0 0 10px;">Held-Out SubT-MRS Closed-Loop Trajectories (Zero-Oracle)</h3>
+      <div class="tab-bar" id="scenTabs"></div>
       <div class="two-col">
-        <div><canvas id="curveCanvas" width="660" height="320"></canvas></div>
-        <div><canvas id="gainCanvas" width="500" height="320"></canvas></div>
+        <div><canvas class="plot-canvas" id="curveCanvas" width="660" height="310"></canvas></div>
+        <div><canvas class="plot-canvas" id="gainCanvas" width="500" height="310"></canvas></div>
       </div>
-      <p class="note" id="scenNote"></p>
+      <p id="scenNote" style="font-size:0.86rem;color:var(--ink-2);margin:10px 0 0;"></p>
     </div>
   </section>
 
-  <!-- SECTION 5: INTERACTIVE SANDBOX + REPRODUCIBILITY -->
+  <!-- ACT 5: INTERACTIVE SANDBOX -->
   <section id="sandbox">
-    <div class="sec-head">
-      <div>
-        <div class="sec-kicker">05 / Interactive Telemetry &amp; Profiling</div>
-        <h2>SE(3) Blackout Gate Sandbox &amp; T4 Perfetto Trace</h2>
-        <p class="sec-desc">Inject a physical mount knock or kill the camera below to watch the Fisher gate freeze <code>K = 0</code> while an ungated tracker drifts.</p>
-      </div>
-    </div>
+    <h2 class="sec-title">5. Interactive Sandbox: Break the Robot &amp; Watch the Gate Lock</h2>
+    <p class="lead">
+      Inject a physical mount knock or kill the camera below to observe how <code>Se3LieGroupEkf</code> + <code>compute_visual_grad_energy_f32</code> freezes Kalman gain ($K = 0$) with zero drift while an ungated tracker wanders.
+    </p>
 
-    <div class="card sandbox-grid" style="margin-bottom:20px;">
+    <div class="figure-card two-col">
       <div>
-        <canvas id="sandboxCanvas" width="680" height="360"></canvas>
-        <p class="note">
-          Browser simulation of C++ <code>Se3LieGroupEkf</code> + <code>compute_visual_grad_energy_f32</code>. Green wireframe = ground-truth tunnel ribs; cyan dots = LiDAR projected via live <code>T_cam_from_lidar</code>.
-        </p>
+        <canvas class="sim-canvas" id="sandboxCanvas" width="680" height="350"></canvas>
+        <p style="font-size:0.82rem;color:var(--muted);margin:8px 0 0;">Green wireframe = true tunnel ribs; cyan dots = LiDAR projected via live <code>T_cam_from_lidar</code>.</p>
       </div>
       <div>
         <div class="ctrl">
@@ -843,11 +801,11 @@
           <button class="ctrl-btn primary" id="btnKnock">Inject Physical Knock</button>
           <button class="ctrl-btn danger" id="btnBlackout">Kill Camera (Blackout)</button>
           <button class="ctrl-btn amber" id="btnSmoke">Toggle Heavy Smoke</button>
-          <button class="ctrl-btn" id="btnReset">Reset Calibrated</button>
+          <button class="ctrl-btn" id="btnReset">Reset</button>
         </div>
         <div class="meter-grid">
           <div class="meter"><div class="m-lbl">EKF Rot Error</div><div class="m-val good" id="mEkfRot">0.00&deg;</div></div>
-          <div class="meter"><div class="m-lbl">Ungated Rot Error</div><div class="m-val warn" id="mUngRot">0.00&deg;</div></div>
+          <div class="meter"><div class="m-lbl">Ungated Rot Error</div><div class="m-val" style="color:var(--lidar);" id="mUngRot">0.00&deg;</div></div>
           <div class="meter"><div class="m-lbl">Gate Status</div><div class="m-val" id="mGate">ACTIVE</div></div>
           <div class="meter"><div class="m-lbl">Kalman Gain K_rot</div><div class="m-val" id="mK">0.250</div></div>
           <div class="meter"><div class="m-lbl">Prior P_rot (deg&sup2;)</div><div class="m-val" id="mP">0.250</div></div>
@@ -855,42 +813,21 @@
         </div>
       </div>
     </div>
-
-    <div class="card two-col">
-      <div>
-        <h3 style="margin:0 0 8px;font-family:var(--display);font-size:1.1rem;">Inspect Every CUDA Kernel Down to the Microsecond</h3>
-        <p class="note" style="margin-top:0;">
-          Download the T4 Chrome/Perfetto trace captured by <code>aegis_trt_v2_ekf_bench</code> (1,800 frames) and open it in <a href="https://ui.perfetto.dev" target="_blank" rel="noopener">ui.perfetto.dev</a> to inspect <code>imu_deskew</code>, <code>trt_infer</code> (<code>BevScatterPluginV3</code>), and <code>lie_ekf</code> (<code>0.618 ms</code> including the visual gradient gate).
-        </p>
-        <div class="btn-row" style="margin-bottom:0;">
-          <a class="btn btn-primary" href="assets/perfetto_trace_v2.json" download="aegis_bev_perfetto_trace_v2.json">Download perfetto_trace_v2.json (83 KB)</a>
-          <a class="btn btn-ghost" href="assets/aegis4d_perfetto_trace.json" download="aegis4d_perfetto_trace.json">Aegis-4D Trace</a>
-        </div>
-      </div>
-      <div>
-        <h3 style="margin:0 0 8px;font-family:var(--display);font-size:1.1rem;">Local C++ / Python Verification Suite</h3>
-        <div class="code-box">
-          <button class="copy-btn" id="btnCopyCmd">Copy</button>
-          <pre id="cmdBlock" style="margin:0;">pytest -q tests -k "not end_to_end_smoke"</pre>
-        </div>
-        <p class="note">Verifies <code>Se3LieGroupEkf</code> Float64 parity (<code>3.55e-15</code>), TensorRT <code>BevScatterPluginV3</code> ONNX graph export, BEV A* planner, and KITTI loaders.</p>
-      </div>
-    </div>
   </section>
 
   <footer>
-    <span>Aegis-BEV &amp; Aegis-4D &middot; Bare-Metal CUDA sm_75, TensorRT 10.9 &amp; gsplat</span>
-    <span><a href="https://github.com/pborkar2602-netizen/aegis-bev" target="_blank" rel="noopener">GitHub Repository</a> &middot; <a href="aegis4d.html">Aegis-4D WebGL2 Viewer</a></span>
+    <span>Aegis-BEV &amp; Aegis-4D &middot; Prajwal Borkar &middot; Local test suite: <code>pytest -q tests -k "not end_to_end_smoke"</code></span>
+    <span><a href="https://github.com/pborkar2602-netizen/aegis-bev" target="_blank" rel="noopener">GitHub</a> &middot; <a href="aegis4d.html">Aegis-4D 3DGS Viewer</a></span>
   </footer>
 </main>
 
-<!-- LIGHTBOX MODAL -->
+<!-- LIGHTBOX -->
 <div class="lightbox" id="lightbox" role="dialog" aria-modal="true">
-  <div class="lightbox-inner">
-    <img id="lbImg" src="" alt="Full resolution benchmark figure" />
-    <div class="lightbox-bar">
+  <div class="lb-card">
+    <img id="lbImg" src="" alt="Zoomed experimental figure" />
+    <div class="lb-bar">
       <span id="lbCap"></span>
-      <button class="btn btn-ghost" id="lbClose" type="button">Close (Esc)</button>
+      <button class="ctrl-btn" id="lbClose" type="button">Close (Esc)</button>
     </div>
   </div>
 </div>
@@ -899,24 +836,23 @@
 <script>
 const D = window.AEGIS_DATA;
 
-// ---------- Hero Media Stage Switcher ----------
+// ---------- Teaser Media Switcher ----------
 (() => {
-  const tabs = document.querySelectorAll("#heroStageTabs .stage-tab");
+  const tabs = document.querySelectorAll("#heroStageTabs .m-tab");
   const vp = document.getElementById("stageViewport");
   const cap = document.getElementById("stageCapText");
   tabs.forEach(btn => {
     btn.onclick = () => {
       tabs.forEach(x => x.classList.remove("active"));
       btn.classList.add("active");
-      const kind = btn.dataset.kind;
-      const src = btn.dataset.src;
+      const kind = btn.dataset.kind, src = btn.dataset.src;
       if (kind === "video") {
         vp.innerHTML = `<video controls autoplay muted loop playsinline preload="metadata" src="${src}"></video>`;
       } else {
-        vp.innerHTML = `<img src="${src}" alt="${btn.dataset.title}" style="cursor:zoom-in;" />`;
-        vp.querySelector("img").onclick = () => openLightbox(src, btn.dataset.title + " — " + btn.dataset.sub);
+        vp.innerHTML = `<img src="${src}" alt="Teaser figure" style="cursor:zoom-in;" />`;
+        vp.querySelector("img").onclick = () => openLightbox(src, btn.dataset.cap);
       }
-      cap.innerHTML = `<strong>${btn.dataset.title}</strong> &mdash; ${btn.dataset.sub}`;
+      cap.textContent = btn.dataset.cap;
     };
   });
 })();
@@ -927,7 +863,7 @@ const lbImg = document.getElementById("lbImg");
 const lbCap = document.getElementById("lbCap");
 function openLightbox(src, caption) {
   lbImg.src = src;
-  lbCap.innerHTML = caption || "";
+  lbCap.textContent = caption || "";
   lb.classList.add("open");
 }
 document.querySelectorAll("[data-zoom]").forEach(el => {
@@ -937,20 +873,7 @@ document.getElementById("lbClose").onclick = () => lb.classList.remove("open");
 lb.onclick = (e) => { if (e.target === lb) lb.classList.remove("open"); };
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") lb.classList.remove("open"); });
 
-// ---------- Copy Command ----------
-document.getElementById("btnCopyCmd").onclick = async () => {
-  const txt = document.getElementById("cmdBlock").textContent.trim();
-  const btn = document.getElementById("btnCopyCmd");
-  try {
-    await navigator.clipboard.writeText(txt);
-    btn.textContent = "Copied!";
-    setTimeout(() => { btn.textContent = "Copy"; }, 1600);
-  } catch {
-    btn.textContent = "Selected";
-  }
-};
-
-// ---------- Verified Tables ----------
+// ---------- Verified Booktabs Tables ----------
 (() => {
   const host = document.getElementById("tableHost");
   const btns = document.querySelectorAll("#tableTabs button");
@@ -968,20 +891,18 @@ document.getElementById("btnCopyCmd").onclick = async () => {
       let html = `<table><thead><tr><th>Model</th><th>Clean IoU</th><th>Chaos IoU</th><th>Clean Trav F1</th><th>Clean ECE</th><th>Clean SE(3)</th></tr></thead><tbody>`;
       for (const [name, m, hi] of models) {
         const c = m.clean.all, x = m.full_chaos.all;
-        const se3 = c.se3_rot_err_deg_mean !== undefined ? `${c.se3_rot_err_deg_mean.toFixed(4)}&deg; / ${c.se3_trans_err_cm_mean.toFixed(3)} cm` : "&mdash; (no SE3)";
-        html += `<tr class="${hi ? "highlight-row" : ""}"><td class="${hi ? "good" : ""}">${name}</td><td class="${hi ? "good" : ""}">${c.occ_iou.toFixed(4)}</td><td class="${hi ? "good" : ""}">${x.occ_iou.toFixed(4)}</td><td>${c.trav_macro_f1.toFixed(4)}</td><td>${c.ece.toFixed(4)}</td><td>${se3}</td></tr>`;
+        const se3 = c.se3_rot_err_deg_mean !== undefined ? `${c.se3_rot_err_deg_mean.toFixed(4)}&deg; / ${c.se3_trans_err_cm_mean.toFixed(3)} cm` : "&mdash;";
+        html += `<tr class="${hi ? "hi" : ""}"><td class="${hi ? "good" : ""}">${name}</td><td class="${hi ? "good" : ""}">${c.occ_iou.toFixed(4)}</td><td class="${hi ? "good" : ""}">${x.occ_iou.toFixed(4)}</td><td>${c.trav_macro_f1.toFixed(4)}</td><td>${c.ece.toFixed(4)}</td><td>${se3}</td></tr>`;
       }
-      html += `</tbody></table>`;
-      host.innerHTML = html;
+      host.innerHTML = html + `</tbody></table>`;
     } else if (tab === "multiseed") {
       const ms = D.multiseed_3seed.five_regime_mean_std;
       let html = `<table><thead><tr><th>Regime (3 Seeds, 600 frames)</th><th>Occ IoU</th><th>Trav Macro-F1</th><th>Free-Space F1</th><th>ECE</th><th>SE(3) Rot (&deg;)</th><th>SE(3) Trans (cm)</th></tr></thead><tbody>`;
       for (const [reg, v] of Object.entries(ms)) {
         const hi = reg === "clean" || reg === "full_chaos";
-        html += `<tr class="${hi ? "highlight-row" : ""}"><td>${reg}</td><td class="${hi ? "good" : ""}">${v.occ_iou.mean.toFixed(4)} &plusmn; ${v.occ_iou.std.toFixed(4)}</td><td>${v.trav_macro_f1.mean.toFixed(4)} &plusmn; ${v.trav_macro_f1.std.toFixed(4)}</td><td>${v.trav_f1_free.mean.toFixed(4)} &plusmn; ${v.trav_f1_free.std.toFixed(4)}</td><td>${v.ece.mean.toFixed(4)} &plusmn; ${v.ece.std.toFixed(4)}</td><td>${v.se3_rot_err_deg_mean.mean.toFixed(4)} &plusmn; ${v.se3_rot_err_deg_mean.std.toFixed(4)}</td><td>${v.se3_trans_err_cm_mean.mean.toFixed(4)} &plusmn; ${v.se3_trans_err_cm_mean.std.toFixed(4)}</td></tr>`;
+        html += `<tr class="${hi ? "hi" : ""}"><td>${reg}</td><td class="${hi ? "good" : ""}">${v.occ_iou.mean.toFixed(4)} &plusmn; ${v.occ_iou.std.toFixed(4)}</td><td>${v.trav_macro_f1.mean.toFixed(4)} &plusmn; ${v.trav_macro_f1.std.toFixed(4)}</td><td>${v.trav_f1_free.mean.toFixed(4)} &plusmn; ${v.trav_f1_free.std.toFixed(4)}</td><td>${v.ece.mean.toFixed(4)} &plusmn; ${v.ece.std.toFixed(4)}</td><td>${v.se3_rot_err_deg_mean.mean.toFixed(4)} &plusmn; ${v.se3_rot_err_deg_mean.std.toFixed(4)}</td><td>${v.se3_trans_err_cm_mean.mean.toFixed(4)} &plusmn; ${v.se3_trans_err_cm_mean.std.toFixed(4)}</td></tr>`;
       }
-      html += `</tbody></table>`;
-      host.innerHTML = html;
+      host.innerHTML = html + `</tbody></table>`;
     } else if (tab === "kitti") {
       const k = D.kitti_seq00;
       const a5 = k.aegis_bev_v2_kitti["kitti_5deg_0.1m_5iter"];
@@ -991,24 +912,23 @@ document.getElementById("btnCopyCmd").onclick = async () => {
         <tr><td>RegNet (IV 2017)</td><td>&plusmn;20&deg; / &plusmn;1.5 m</td><td>${pub.RegNet.trans_abs_mean_cm}</td><td>${pub.RegNet.rot_abs_mean_deg}</td></tr>
         <tr><td>CalibNet (IROS 2018)</td><td>&plusmn;10&deg; / &plusmn;0.20 m</td><td>${pub.CalibNet.trans_abs_mean_cm}</td><td>${pub.CalibNet.rot_abs_mean_deg}</td></tr>
         <tr><td>LCCNet 5-iter (CVPRW 2021)</td><td>&plusmn;20&deg; / &plusmn;1.5 m (5-model cascade)</td><td>${pub.LCCNet_5iter.trans_abs_mean_cm}</td><td>${pub.LCCNet_5iter.rot_abs_mean_deg}</td></tr>
-        <tr class="highlight-row"><td class="good">Aegis-BEV v2 (ours, 5-iter EKF)</td><td>&plusmn;5&deg; / &plusmn;0.10 m (single model)</td><td class="good">${a5.trans_abs_mean_cm}</td><td class="good">${a5.rot_abs_mean_deg}</td></tr>
+        <tr class="hi"><td class="good">Aegis-BEV v2 (ours, 5-iter EKF)</td><td>&plusmn;5&deg; / &plusmn;0.10 m (single model)</td><td class="good">${a5.trans_abs_mean_cm}</td><td class="good">${a5.rot_abs_mean_deg}</td></tr>
         <tr><td>Aegis-BEV v2 (ours, 5-iter EKF)</td><td>&plusmn;20&deg; / &plusmn;1.50 m (single model)</td><td>${a20.trans_abs_mean_cm}</td><td>${a20.rot_abs_mean_deg}</td></tr>
       </tbody></table>`;
     } else if (tab === "trt") {
       const e3 = D.trt_t4_cpp.v3_path_a.engines;
       const cl3 = D.trt_t4_cpp.v3_path_a.closed_loop_fp16_cpp;
       host.innerHTML = `<table><thead><tr><th>T4 TensorRT 10.9 Build (v3)</th><th>E2E p50 (ms)</th><th>E2E p99 (ms)</th><th>Throughput</th><th>Occ IoU</th><th>Trav F1</th><th>Blackout Drift</th></tr></thead><tbody>
-        <tr class="highlight-row"><td class="good">FP16 + Float64 Lie-EKF</td><td class="good">${e3.fp16.latency.e2e_total.p50_ms.toFixed(4)}</td><td>${e3.fp16.latency.e2e_total.p99_ms.toFixed(4)}</td><td class="good">${(1000 / e3.fp16.latency.e2e_total.p50_ms).toFixed(1)} FPS</td><td>${e3.fp16.accuracy.all.occ_iou.toFixed(4)}</td><td>${e3.fp16.accuracy.all.trav_macro_f1.toFixed(4)}</td><td class="good">${cl3.sustained_blackout_drift.lie_ekf.final_rot_deg.toFixed(4)}&deg; / ${cl3.sustained_blackout_drift.lie_ekf.final_trans_cm.toFixed(4)} cm</td></tr>
+        <tr class="hi"><td class="good">FP16 + Float64 Lie-EKF</td><td class="good">${e3.fp16.latency.e2e_total.p50_ms.toFixed(4)}</td><td>${e3.fp16.latency.e2e_total.p99_ms.toFixed(4)}</td><td class="good">${(1000 / e3.fp16.latency.e2e_total.p50_ms).toFixed(1)} FPS</td><td>${e3.fp16.accuracy.all.occ_iou.toFixed(4)}</td><td>${e3.fp16.accuracy.all.trav_macro_f1.toFixed(4)}</td><td class="good">${cl3.sustained_blackout_drift.lie_ekf.final_rot_deg.toFixed(4)}&deg; / ${cl3.sustained_blackout_drift.lie_ekf.final_trans_cm.toFixed(4)} cm</td></tr>
         <tr><td>INT8 PTQ + Float64 Lie-EKF</td><td class="good">${e3.int8.latency.e2e_total.p50_ms.toFixed(4)}</td><td>${e3.int8.latency.e2e_total.p99_ms.toFixed(4)}</td><td class="good">${(1000 / e3.int8.latency.e2e_total.p50_ms).toFixed(1)} FPS</td><td>${e3.int8.accuracy.all.occ_iou.toFixed(4)}</td><td>${e3.int8.accuracy.all.trav_macro_f1.toFixed(4)}</td><td>&mdash;</td></tr>
       </tbody></table>`;
     } else if (tab === "astar") {
       let html = `<table><thead><tr><th>BEV A* Condition (4.0 m lookahead, 588 frames)</th><th>Plan Success</th><th>Collision (on found)</th><th>Unsafe/Fail</th><th>Mean Clearance (m)</th></tr></thead><tbody>`;
       for (const [k, v] of Object.entries(D.astar_planner)) {
         const hi = k.includes("aegis") || k.includes("ekf") || k.includes("clean");
-        html += `<tr class="${hi ? "highlight-row" : ""}"><td>${k}</td><td>${v.plan_success_rate.toFixed(4)}</td><td>${v.collision_rate_on_found.toFixed(4)}</td><td>${v.unsafe_or_fail_rate.toFixed(4)}</td><td>${v.mean_min_clearance_m.toFixed(3)}</td></tr>`;
+        html += `<tr class="${hi ? "hi" : ""}"><td>${k}</td><td>${v.plan_success_rate.toFixed(4)}</td><td>${v.collision_rate_on_found.toFixed(4)}</td><td>${v.unsafe_or_fail_rate.toFixed(4)}</td><td>${v.mean_min_clearance_m.toFixed(3)}</td></tr>`;
       }
-      html += `</tbody></table>`;
-      host.innerHTML = html;
+      host.innerHTML = html + `</tbody></table>`;
     }
   }
 
@@ -1020,7 +940,7 @@ document.getElementById("btnCopyCmd").onclick = async () => {
   renderTab("ablation");
 })();
 
-// ---------- Real SubT-MRS Trajectory Explorer (HiDPI) ----------
+// ---------- Light Editorial HiDPI Trajectory Explorer ----------
 (() => {
   const curves = D.phase2_v6.curves;
   const covs = D.phase2_v6.cov_trace;
@@ -1048,46 +968,29 @@ document.getElementById("btnCopyCmd").onclick = async () => {
 
   function drawPlot(canvas, W, H, title, series, yMax, yUnit) {
     const ctx = setupHiDPI(canvas, W, H);
-    ctx.fillStyle = "#05080f";
+    ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, W, H);
-    const pad = { l: 52, r: 18, t: 38, b: 36 };
+    const pad = { l: 50, r: 16, t: 36, b: 34 };
     const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
 
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.12)";
+    ctx.strokeStyle = "#e5e7eb";
     ctx.lineWidth = 1;
     ctx.setLineDash([4, 4]);
     for (let i = 0; i <= 4; i++) {
       const y = pad.t + (ph * i) / 4;
       ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
-      ctx.fillStyle = "#64748b";
-      ctx.font = "11px JetBrains Mono, monospace";
+      ctx.fillStyle = "#6b7280";
+      ctx.font = "10.5px JetBrains Mono, monospace";
       ctx.fillText(((yMax * (4 - i)) / 4).toFixed(2) + yUnit, 6, y + 4);
     }
     ctx.setLineDash([]);
 
-    ctx.fillStyle = "#eef2f9";
-    ctx.font = "600 12.5px Space Grotesk, sans-serif";
-    ctx.fillText(title, pad.l, 21);
+    ctx.fillStyle = "#111827";
+    ctx.font = "600 12.5px Inter, sans-serif";
+    ctx.fillText(title, pad.l, 20);
 
     series.forEach((s, si) => {
       if (!s.pts || !s.pts.length) return;
-      // Soft gradient area fill
-      const grad = ctx.createLinearGradient(0, pad.t, 0, pad.t + ph);
-      grad.addColorStop(0, s.fill || "rgba(56,189,248,0.18)");
-      grad.addColorStop(1, "rgba(5,8,15,0.0)");
-
-      ctx.beginPath();
-      s.pts.forEach((val, idx) => {
-        const x = pad.l + (pw * idx) / Math.max(1, s.pts.length - 1);
-        const y = pad.t + ph * (1 - Math.min(val, yMax) / yMax);
-        if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      });
-      ctx.lineTo(pad.l + pw, pad.t + ph);
-      ctx.lineTo(pad.l, pad.t + ph);
-      ctx.closePath();
-      ctx.fillStyle = grad;
-      ctx.fill();
-
       ctx.strokeStyle = s.color;
       ctx.lineWidth = 2.4;
       ctx.beginPath();
@@ -1099,8 +1002,8 @@ document.getElementById("btnCopyCmd").onclick = async () => {
       ctx.stroke();
 
       ctx.fillStyle = s.color;
-      ctx.font = "11px JetBrains Mono, monospace";
-      ctx.fillText("\u25A0 " + s.label, pad.l + si * 170, H - 10);
+      ctx.font = "600 11px JetBrains Mono, monospace";
+      ctx.fillText("\u25A0 " + s.label, pad.l + si * 165, H - 10);
     });
   }
 
@@ -1108,13 +1011,13 @@ document.getElementById("btnCopyCmd").onclick = async () => {
     const rows = curves[scen];
     const cov = covs[scen] || [];
     const maxRot = Math.max(1.2, ...rows.map(r => Math.max(r.ekf_rot_mean_deg, r.ungated_rot_mean_deg))) * 1.1;
-    drawPlot(c1, 660, 320, `${scen} — Mean Rotation Error`, [
-      { label: "Aegis EKF-Gated", color: "#34d399", fill: "rgba(52,211,153,0.18)", pts: rows.map(r => r.ekf_rot_mean_deg) },
-      { label: "Ungated LCCNet", color: "#fbbf24", fill: "rgba(251,191,36,0.10)", pts: rows.map(r => r.ungated_rot_mean_deg) }
+    drawPlot(c1, 660, 310, `${scen} — Mean Rotation Error`, [
+      { label: "Aegis EKF-Gated", color: "#059669", pts: rows.map(r => r.ekf_rot_mean_deg) },
+      { label: "Ungated LCCNet", color: "#d97706", pts: rows.map(r => r.ungated_rot_mean_deg) }
     ], maxRot, "\u00B0");
-    drawPlot(c2, 500, 320, `Per-DoF Kalman Gain (Trial 0)`, [
-      { label: "K_tx", color: "#38bdf8", fill: "rgba(56,189,248,0.16)", pts: cov.map(r => r.K_tx) },
-      { label: "K_rz (yaw)", color: "#f472b6", fill: "rgba(244,114,182,0.12)", pts: cov.map(r => r.K_rz) }
+    drawPlot(c2, 500, 310, `Per-DoF Kalman Gain (Trial 0)`, [
+      { label: "K_tx", color: "#1d4ed8", pts: cov.map(r => r.K_tx) },
+      { label: "K_rz (yaw)", color: "#dc2626", pts: cov.map(r => r.K_rz) }
     ], 1.0, "");
     note.textContent = notes[scen] || "";
   }
@@ -1133,11 +1036,11 @@ document.getElementById("btnCopyCmd").onclick = async () => {
   renderScenario(Object.keys(curves)[0]);
 })();
 
-// ---------- Live Interactive SE(3) Lie-EKF Sandbox (HiDPI) ----------
+// ---------- Interactive SE(3) Lie-EKF Sandbox ----------
 (() => {
   const cv = document.getElementById("sandboxCanvas");
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const W = 680, H = 360;
+  const W = 680, H = 350;
   cv.width = W * dpr;
   cv.height = H * dpr;
   const ctx = cv.getContext("2d");
@@ -1226,16 +1129,16 @@ document.getElementById("btnCopyCmd").onclick = async () => {
     document.getElementById("mEkfRot").textContent = ekfRot.toFixed(2) + "\u00B0";
     document.getElementById("mUngRot").textContent = ungRot.toFixed(2) + "\u00B0";
     document.getElementById("mGate").textContent = gateText;
-    document.getElementById("mGate").style.color = blackout ? "var(--accent)" : (gateText.includes("SHOCK") ? "var(--red)" : "var(--green)");
+    document.getElementById("mGate").style.color = blackout ? "#1d4ed8" : (gateText.includes("SHOCK") ? "#dc2626" : "#059669");
     document.getElementById("mK").textContent = K.toFixed(3);
     document.getElementById("mP").textContent = P.toFixed(3);
     document.getElementById("mChi2").textContent = chi2.toFixed(2);
 
-    ctx.fillStyle = blackout ? "#020306" : "#050912";
+    ctx.fillStyle = blackout ? "#030508" : "#0b1120";
     ctx.fillRect(0, 0, W, H);
     if (smoke && !blackout) {
       const grad = ctx.createRadialGradient(W * 0.5, H * 0.55, 20, W * 0.5, H * 0.55, 300);
-      grad.addColorStop(0, "rgba(180,190,205,0.34)"); grad.addColorStop(1, "rgba(15,23,42,0.04)");
+      grad.addColorStop(0, "rgba(203,213,225,0.36)"); grad.addColorStop(1, "rgba(15,23,42,0.04)");
       ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
     }
 
@@ -1243,7 +1146,7 @@ document.getElementById("btnCopyCmd").onclick = async () => {
     const rad = (ekfRot * Math.PI) / 180.0;
     const tShift = ekfTrans * 0.01;
 
-    ctx.strokeStyle = blackout ? "rgba(52,211,153,0.18)" : "rgba(52,211,153,0.45)";
+    ctx.strokeStyle = blackout ? "rgba(52,211,153,0.18)" : "rgba(52,211,153,0.5)";
     ctx.lineWidth = 1.4;
     for (let z = 4; z <= 18; z += 3.5) {
       const x1 = cx + fx * (-1.5 / z), x2 = cx + fx * (1.5 / z);
@@ -1262,9 +1165,9 @@ document.getElementById("btnCopyCmd").onclick = async () => {
       ctx.fill();
     }
 
-    ctx.fillStyle = "rgba(6, 9, 15, 0.72)";
+    ctx.fillStyle = "rgba(11, 17, 32, 0.78)";
     ctx.fillRect(10, 10, W - 20, 26);
-    ctx.fillStyle = "#eef2f9";
+    ctx.fillStyle = "#f8fafc";
     ctx.font = "11.5px JetBrains Mono, monospace";
     ctx.fillText(`BLACKOUT=${blackout}  |  SMOKE=${smoke}  |  EKF_ROT=${ekfRot.toFixed(2)}\u00B0  |  UNGATED=${ungRot.toFixed(2)}\u00B0`, 18, 27);
   }

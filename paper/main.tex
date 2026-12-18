@@ -9,11 +9,11 @@
 \usepackage{xcolor}
 
 \title{\LARGE \bf
-Aegis-4D: Zero-Shot Observability-Gated $SE(3)$ Self-Calibration and LiDAR-Anchored 3D Gaussian Splatting for Degraded Robots
+Aegis-BEV \& Aegis-4D: Observability-Gated $SE(3)$ Self-Calibration, Precision-Weighted BEV Fusion, and LiDAR-Anchored 3D Gaussian Splatting for Degraded Robots
 }
 
 \author{Prajwal Borkar%
-\thanks{Code, interactive 3D WebGL fly-through sandbox, and TensorRT 10.9 C++/CUDA runtime available at \url{https://github.com/pborkar2602-netizen/aegis-bev} and \url{https://pborkar2602-netizen.github.io/aegis-bev/aegis4d.html}.}%
+\thanks{Code, interactive 3D WebGL2 \texttt{.splat} viewer, TensorRT 10.9 C++/CUDA runtime, and T4 Perfetto traces are available at \url{https://github.com/pborkar2602-netizen/aegis-bev} and \url{https://pborkar2602-netizen.github.io/aegis-bev/}.}%
 }
 
 \begin{document}
@@ -22,36 +22,55 @@ Aegis-4D: Zero-Shot Observability-Gated $SE(3)$ Self-Calibration and LiDAR-Ancho
 \pagestyle{empty}
 
 \begin{abstract}
-Multi-sensor 3D perception and 3D Gaussian Splatting (3DGS) pipelines rely on rigid camera--LiDAR--IMU extrinsics. Under mechanical knocks ($5^\circ\text{--}12^\circ$), smoke, or total camera blackout, uncalibrated projection smears object textures across empty space and bakes dark fog artifacts into the 3D map, while supervised calibration networks fail when transferred to unseen robots. We present \textbf{Aegis-4D} (extending our real-time \textbf{Aegis-BEV} runtime), a zero-shot, observability-gated $SE(3)$ self-calibration and 3DGS engine. First, a frozen monocular geometry prior (Depth Anything V2 Small) compiled to TensorRT 10.9 FP16 ($3.53\text{ ms}$ on Tesla T4) aligns LiDAR inverse-depth via scale-invariant Normalized Cross-Correlation (NCC) to pull severe $\pm 12^\circ$ knocks into the local convergence basin with zero per-robot training. Second, a photometric verification gate and decoupled $3\times 3$ translation/rotation stiffness audit shield degenerate corridors and hand off to a bare-metal CUDA \texttt{sm\_75} differentiable 3DGS pose refiner ($0.89\text{ ms}$ for $35{,}000$ Gaussians; $224.7\text{ FPS}$ 1-pass tracking). Third, an observability-gated paint filter freezes map updates under camera blackout, guaranteeing $0.000^\circ$ drift across KITTI Odometry and SubT-MRS (UGV and legged Boston Dynamics Spot).
+Multi-sensor 3D perception and 3D Gaussian Splatting (3DGS) pipelines rely on rigid camera--LiDAR--IMU extrinsics. Under mechanical knocks ($5^\circ\text{--}12^\circ$), smoke, or total camera blackout, uncalibrated projection smears object textures across empty space and bakes dark fog artifacts into the 3D map, while supervised calibration networks degrade sharply when transferred to unseen sensor suites. We present \textbf{Aegis-BEV} and \textbf{Aegis-4D}, a unified real-time perception, self-calibration, and 3DGS runtime. First, in our supervised BEV stack (\textbf{Aegis-BEV}), precision-weighted multimodal fusion combines with a custom TensorRT 10.9 \texttt{IPluginV3} frustum scatter operator and a \texttt{float64} Right-Invariant $SE(3)$ Lie-Group EKF (verified to $3.553\times 10^{-15}$ C++/Python parity) gated by visual gradient energy $g_{\text{vis}}$, achieving $0.0000^\circ$ blackout drift at $6.40\text{ ms}$ (INT8) / $7.52\text{ ms}$ (FP16) on a Tesla T4. Second, for unseen robots without calibration training (\textbf{Aegis-4D}), a frozen monocular geometry prior (Depth Anything V2 Small, $3.53\text{ ms}$ TRT FP16) aligns LiDAR inverse-depth via scale-invariant Normalized Cross-Correlation (NCC) to pull severe $\pm 12^\circ$ knocks into the local convergence basin ($1.41^\circ$ median vs.\ $11.29^\circ$ Pose-Opt 3DGS stall), then hands off to a bare-metal CUDA \texttt{sm\_75} differentiable 3DGS pose refiner ($0.89\text{ ms}$ for $35{,}000$ Gaussians; $224.7\text{ FPS}$ 1-pass tracking). Third, an observability-gated paint filter halts map updates under camera blackout, delivering $+0.83\text{ to }+2.00\text{ dB}$ cleaner post-blackout maps across KITTI Odometry and SubT-MRS (UGV and Boston Dynamics Spot).
 \end{abstract}
 
 \section{Introduction}
-Autonomous ground vehicles and legged robots operating in unstructured or subterranean environments experience frequent extrinsic decalibration from chassis impacts, thermal drift, and rough locomotion, alongside severe visual degradation (smoke, darkness, and featureless tunnels). Supervised targetless calibration networks (RegNet, CalibNet, LCCNet) achieve strong accuracy on their training rig (e.g., KITTI) but degrade sharply across unseen sensor suites and embodiments. Meanwhile, 2025--2026 feed-forward geometry foundation models (MASt3R-SLAM, VGGT-SLAM 2.0) eliminate explicit calibration at high compute cost ($\sim 1.25\text{ s}$/submap, $3.5\text{ FPS}$ on Jetson Thor) and diverge on textureless walls and blackouts.
+Autonomous ground vehicles and legged robots operating in unstructured or subterranean environments experience frequent extrinsic decalibration from chassis impacts, thermal drift, and rough locomotion, alongside severe visual degradation (dense Mie smoke, darkness, and featureless tunnels). Supervised targetless calibration networks (RegNet~\cite{schneider2017regnet}, CalibNet~\cite{iyer2018calibnet}, LCCNet~\cite{lv2021lccnet}) achieve strong accuracy on their training rig (e.g., KITTI) but degrade sharply across unseen sensor suites and embodiments. Meanwhile, recent feed-forward geometry foundation models (MASt3R-SLAM, VGGT-SLAM 2.0~\cite{maggio2026vggtslam2}) eliminate explicit calibration at high compute cost ($\sim 1.25\text{ s}$/submap) and diverge on textureless walls and blackouts.
 
-Conversely, differentiable 3D Gaussian Splatting (3DGS) enables sub-pixel photometric pose refinement ($<0.5^\circ$), yet pure pose-optimizing 3DGS stalls in poor local minima above $\sim 3^\circ$ initial error and corrupts the Gaussian map when exposed to camera blackout or smoke.
+Conversely, differentiable 3D Gaussian Splatting (3DGS)~\cite{kerbl20233dgs} enables sub-pixel photometric pose refinement ($<0.5^\circ$), yet pure pose-optimizing 3DGS stalls in poor local minima above $\sim 3^\circ$ initial error and corrupts the Gaussian map when exposed to camera blackout or smoke.
 
-We resolve both failure modes by combining:
+We resolve both failure modes with two complementary, hardware-verified tracks:
 \begin{enumerate}
-    \item \textbf{Two-Stage Zero-Shot Synergy:} Frozen Depth Anything V2 inverse-depth NCC (Stage 1, $15^\circ \rightarrow 1.2^\circ$) coupled with bare-metal CUDA 3DGS pose refinement (Stage 2, $1.2^\circ \rightarrow 0.38^\circ$ at $\pm 5^\circ$ and $0.98^\circ$ median at $\pm 12^\circ$ on KITTI Seq.~00) with \textbf{zero calibration training}.
-    \item \textbf{Decoupled Observability \& Paint Gating:} Separate $3\times 3$ translation/rotation stiffness auditing, a Stage 1 photometric verification gate for fisheye indoor tunnels, and an image-gradient observability gate ($g_{\text{vis}} < 5\times 10^{-4}$) yielding $0.000^\circ$ blackout drift and $+0.83\text{ to }+2.00\text{ dB}$ cleaner post-blackout maps.
-    \item \textbf{Real-Time Bare-Metal C++/CUDA/TensorRT 10.9 Runtime:} Validated both on our 35k-Gaussian CUDA \texttt{sm\_75} 3DGS engine ($4.45\text{ ms}$ / $224.7\text{ FPS}$ 1-pass tracking; $20.16\text{ ms}$ 8-step E2E) and on our companion supervised BEV + \texttt{float64} Lie-EKF runtime ($7.52\text{ ms}$ / $132.9\text{ FPS}$ FP16; $6.40\text{ ms}$ / $156.3\text{ FPS}$ INT8) with custom \texttt{IPluginV3} frustum scattering.
+    \item \textbf{Supervised Real-Time BEV + Lie-EKF (\textbf{Aegis-BEV}):} Precision-weighted camera--LiDAR fusion inside a custom TensorRT 10.9 \texttt{IPluginV3} frustum operator, coupled with a zero-oracle \texttt{float64} Right-Invariant $SE(3)$ Lie-EKF, Mahalanobis $\chi^2$ shock detection, and Fisher visual gradient gating ($g_{\text{vis}}$) yielding $0.0000^\circ$ blackout drift at $132.9\text{ FPS}$ (FP16) and $156.3\text{ FPS}$ (INT8).
+    \item \textbf{Two-Stage Zero-Shot 3DGS Healing (\textbf{Aegis-4D}):} Frozen Depth Anything V2~\cite{yang2024dav2} inverse-depth NCC (Stage 1) coupled with bare-metal CUDA \texttt{sm\_75} 3DGS pose refinement (Stage 2) and a photometric verification gate, recovering $\pm 12^\circ$ knocks to $1.41^\circ$ median on KITTI Seq.~00 with \textbf{zero calibration training}.
+    \item \textbf{Observability-Gated Mapping \& Downstream Planning:} Gating both EKF updates and 3DGS Gaussian color updates via $g_{\text{vis}} < 5\times 10^{-4}$ prevents dark-fog corruption ($+0.83\text{ to }+2.00\text{ dB}$ PSNR) and restores downstream metric BEV A* planning success ($0.1224 \rightarrow 0.1514$) after mid-mission knocks.
 \end{enumerate}
 
+\section{Related Work}
+\textbf{Targetless Camera--LiDAR Calibration.} Classical edge- and mutual-information methods require rich scene texture and struggle under large knocks. Deep learning approaches such as RegNet~\cite{schneider2017regnet}, CalibNet~\cite{iyer2018calibnet}, and LCCNet~\cite{lv2021lccnet} regress $SE(3)$ corrections via feature correlation, achieving sub-centimeter error in-domain with multi-model cascades, but require per-rig retraining and drift when visual contrast vanishes.
+
+\textbf{Observability-Aware Multi-Sensor Fusion.} Subterranean SLAM systems such as X-ICP~\cite{tuna2024xicp} audit geometric localizability along degenerate corridors. Aegis extends observability auditing to \emph{extrinsic} camera--LiDAR self-calibration via image-gradient Fisher proxies ($g_{\text{vis}}$) and per-axis $3\times 3$ stiffness decoupling, guaranteeing $K=0$ during total camera blackout without oracle flags.
+
+\textbf{3DGS for Autonomous Vehicles.} DrivingGaussian and StreetGaussians reconstruct urban driving scenes using LiDAR priors and semantic decomposition, assuming calibrated extrinsics. Aegis-4D addresses the orthogonal failure mode: zero-shot recovery from severe mid-mission extrinsic knocks ($\pm 12^\circ$) and camera blackouts.
+
 \section{Method}
-\subsection{Stage 1: Scale-Invariant Inverse-Depth NCC}
-Given an RGB image $I_t \in \mathbb{R}^{H\times W\times 3}$ and raw LiDAR scan $\mathcal{P}_t = \{\mathbf{p}_i\}_{i=1}^N$, we compute normalized inverse depth $d_{\text{cam}}$ via frozen Depth Anything V2 Small ($3.53\text{ ms}$ FP16 TensorRT) and extract LiDAR range-discontinuity weights $w_i$ across adaptive elevation rings ($16$ rings for sparse VLP-16, $48$ for HDL-64E). To prevent sky or ceiling edges from pulling LiDAR upward, Stage 1 maximizes weighted Pearson Normalized Cross-Correlation (NCC) between $1/z_i$ and $d_{\text{cam}}(\pi(T_{cl}\mathbf{p}_i))$ over a 3-level coarse-to-fine pyramid, masking out the bottom $15\%$ ego-chassis region ($v \le 0.85 H$) and adding a floor-normal cosine anchor for ground-bearing points.
+\subsection{Precision-Weighted BEV Fusion \& Custom \texttt{IPluginV3}}
+Given synchronized camera images $I_t$ and LiDAR sweeps $\mathcal{P}_t$, a truncated ResNet-18 FPN (camera) and PointPillars-Tiny (LiDAR) output per-cell BEV feature means $\mu_m \in \mathbb{R}^C$ and bounded log-variances $s_m \in [-6, +6]$ ($\tau_m = \exp(-s_m)$). Precision-weighted fusion computes:
+\begin{equation}
+\mu_{\text{fused}} = \frac{\sum_m \tau_m \mu_m}{\sum_m \tau_m + \epsilon},
+\end{equation}
+preventing corrupted camera features from degrading metric LiDAR occupancy. To update extrinsics every frame without rebuilding TensorRT engines, we implement \texttt{BevScatterPluginV3} (\texttt{IPluginV3}), a custom CUDA \texttt{sm\_75} frustum scattering kernel accepting live $T_{cl} \in \mathbb{R}^{B\times 4\times 4}$ as a runtime tensor input.
 
-\subsection{Photometric Gate \& Stage 2 CUDA 3DGS Refinement}
-To protect fisheye indoor sequences where pinhole monocular priors can mis-scale depth, a photometric verification gate renders the live LiDAR-anchored 3D Gaussian map $\mathcal{G}$ at both $T_{\text{knock}}$ and Stage 1's proposal $T_{s1}$, accepting $T_{s1}$ only if masked $L_1$ error improves or stays within $1.03\times$. Stage 2 then minimizes masked rendering $L_1$ loss on $\mathfrak{se}(3)$ directly via analytical CUDA \texttt{sm\_75} pose gradients (\texttt{aegis4d\_splat.cu}), using \texttt{atomicAdd} splatting across all $35{,}000$ Gaussians in $0.89\text{ ms}$ at $512\times 256$.
+\subsection{Zero-Oracle \texttt{float64} Lie-EKF \& Fisher Blackout Gate}
+A 2-scale coarse-to-fine $SE(3)$ cost volume ($0.40\text{ m/cell}$ and $0.20\text{ m/cell}$) predicts residual twist $\Delta\xi_t \in \mathfrak{se}(3)$. Rather than applying raw network predictions directly, Aegis maintains a Right-Invariant $SE(3)$ Lie-Group EKF in \texttt{float64} (verified to $3.553\times 10^{-15}$ max discrepancy between C++17 and Python):
+\begin{equation}
+T_{cl, t|t-1} = \exp(\xi_{\text{pred}}^\wedge) T_{cl, t-1}, \qquad \chi^2 = r_t^\top (H P_{t|t-1} H^\top + R_t)^{-1} r_t.
+\end{equation}
+When an unannounced physical knock triggers $\chi^2 > 16.81$ under healthy contrast, covariance inflation restores rapid convergence without oracle knock flags. Crucially, a strided CUDA gradient kernel computes visual contrast energy $g_{\text{vis}} = \frac{1}{|\Omega|}\sum_{(u,v)\in\Omega}\|\nabla I_t(u,v)\|_2^2$. Measurement noise scales as $R_t \propto R_0 \cdot \max(1, (g_{\text{thr}}/g_{\text{vis}})^2)$; under total blackout or dense smoke ($g_{\text{vis}} < 5\times 10^{-4}$), Kalman gain locks at $K = 0$, guaranteeing $0.0000^\circ$ drift.
 
-\subsection{Observability-Gated Map Painting \& Lie-EKF}
-Before updating Gaussian colors $\mathbf{c}_g$ or stepping our \texttt{float64} Right-Invariant $SE(3)$ Lie-EKF (verified to $3.553\times 10^{-15}$ C++/Python parity), we evaluate visual gradient energy $g_{\text{vis}}$. Under total camera blackout or dense smoke ($g_{\text{vis}} < 5\times 10^{-4}$), both pose updates and Gaussian color blending are locked ($K = 0$), preserving $0.000^\circ$ drift and preventing dark-fog map corruption.
+\subsection{Aegis-4D: Zero-Shot Inverse-Depth NCC \& CUDA 3DGS}
+When deploying on an unseen robot with zero calibration training, Stage 1 computes normalized inverse depth $d_{\text{cam}}$ via frozen Depth Anything V2 Small~\cite{yang2024dav2} ($3.53\text{ ms}$ FP16 TRT) and extracts LiDAR range-discontinuity weights $w_i$ across adaptive elevation rings ($16$ for VLP-16, $48$ for HDL-64E). Masking the bottom $15\%$ ego-chassis ($v \le 0.85 H$) and adding a ground-normal cosine prior, Stage 1 maximizes weighted Pearson NCC over a 3-level coarse-to-fine pyramid:
+\begin{equation}
+T_{s1} = \arg\max_{T \in SE(3)} \text{NCC}_w\!\left(\frac{1}{z_i},\; d_{\text{cam}}(\pi(T \mathbf{p}_i))\right).
+\end{equation}
+To protect fisheye indoor sequences where pinhole priors can mis-scale depth, a photometric verification gate renders the live LiDAR-anchored 3D Gaussian map $\mathcal{G}$ at $T_{\text{knock}}$ and $T_{s1}$, accepting $T_{s1}$ only if masked $L_1$ error improves or remains within $1.03\times$. Stage 2 then minimizes masked rendering $L_1$ loss on $\mathfrak{se}(3)$ via analytical CUDA \texttt{sm\_75} pose gradients (\texttt{aegis4d\_splat.cu}), rasterizing $35{,}000$ Gaussians in $0.89\text{ ms}$ at $512\times 256$. During blackout ($g_{\text{vis}} < 5\times 10^{-4}$), Gaussian color blending is frozen alongside the pose.
 
 \section{Experiments}
-We evaluate across two real-world multi-sensor benchmarks: \textbf{KITTI Odometry Seq.~00} (64-beam Velodyne, outdoor autonomous car) and \textbf{SubT-MRS} (\texttt{Corridor01} wheeled UGV and \texttt{Floor01} legged Boston Dynamics Spot, 16-beam VLP-16).
+We evaluate across \textbf{SubT-MRS}~\cite{zhao2024subtmrs} (\texttt{Corridor01} wheeled UGV and \texttt{Floor01} legged Boston Dynamics Spot, 16-beam VLP-16, $600$ held-out frames across $3$ random seeds and $5$ degradation regimes) and \textbf{KITTI Odometry Seq.~00} (64-beam Velodyne, $1{,}200$ held-out frames).
 
-\subsection{Zero-Shot 3DGS Calibration (Zero Training Samples)}
-Table~\ref{tab:aegis4d_bench} compares \textbf{Standard 3DGS} (fixed extrinsics), \textbf{Pose-Opt 3DGS} (direct photometric pose optimization), and \textbf{Aegis-4D} across $20{,}000$-Gaussian multi-keyframe maps built via LiDAR ICP. On KITTI $\pm 12^\circ / \pm 0.35\text{ m}$, Pose-Opt 3DGS stalls at $11.29^\circ$, whereas Aegis-4D recovers $1.41^\circ$ median ($2.33^\circ$ mean) and $+2.83\text{ dB}$ PSNR. On fisheye SubT-MRS \texttt{Floor01}, the photometric gate automatically shields Stage 1 ($10\%$ accept) and preserves $3.73^\circ$ recovery. Across a 12-frame sequential mid-mission knock + 5-frame blackout episode, Aegis-4D achieves $0.000^\circ$ blackout drift on all three robots and improves post-blackout map PSNR by $+0.83\text{ to }+2.00\text{ dB}$.
+\subsection{Zero-Shot 3DGS Calibration \& Blackout Protection}
+Table~\ref{tab:aegis4d_bench} compares \textbf{Standard 3DGS}, \textbf{Pose-Opt 3DGS}, and \textbf{Aegis-4D} across $20{,}000$-Gaussian multi-keyframe maps with zero calibration training. On KITTI $\pm 12^\circ / \pm 0.35\text{ m}$, Pose-Opt 3DGS stalls at $11.29^\circ$, whereas Aegis-4D recovers $1.41^\circ$ median ($2.33^\circ$ mean) and $+2.83\text{ dB}$ PSNR. On fisheye SubT-MRS \texttt{Floor01}, the photometric gate shields Stage 1 ($10\%$ accept) and preserves $3.73^\circ$ recovery. Across 12-frame knock + 5-frame blackout episodes, Aegis-4D achieves $0.000^\circ$ blackout drift on all three robots and improves post-blackout map PSNR by $+0.83\text{ to }+2.00\text{ dB}$.
 
 \begin{table}[t]
 \centering
@@ -71,8 +90,30 @@ SubT \texttt{Corridor01} UGV ($\pm 5^\circ$) & $5.08^\circ$ ($16.58\text{ dB}$) 
 }
 \end{table}
 
-\subsection{Supervised BEV + Lie-EKF & TensorRT 10.9 Hardware Profiling}
-In our companion supervised BEV stack (\textbf{Aegis-BEV}, 3 seeds on 600 held-out SubT-MRS frames), precision-weighted fusion + Fisher-gated Lie-EKF reaches $0.5306 \pm 0.0035$ Occ IoU, $0.4983 \pm 0.0093$ Trav F1, and $0.046^\circ \pm 0.012^\circ$ clean $SE(3)$ error ($0.0000^\circ$ C++ blackout drift; $3.68\text{ cm}$ on KITTI $\pm 5^\circ / 0.1\text{ m}$, outperforming CalibNet's $4.34\text{ cm}$). Table~\ref{tab:trt_hw} reports real Tesla T4 (\texttt{sm\_75}) TensorRT 10.9 profiling for both engines.
+\subsection{Multi-Seed SubT-MRS Ablation & KITTI Supervised Benchmark}
+Across 3 random seeds ($600$ held-out SubT-MRS frames), precision-weighted fusion + Fisher-gated Lie-EKF achieves $0.5306 \pm 0.0035$ Occ IoU, $0.4983 \pm 0.0093$ Trav Macro-F1, and $0.0460^\circ \pm 0.0117^\circ$ / $0.1143 \pm 0.0352\text{ cm}$ clean $SE(3)$ error, holding $0.5104 \pm 0.0036$ Occ IoU under \texttt{full\_chaos} (Table~\ref{tab:multiseed}). In unimodal ablations, \texttt{ekf\_gated} ($0.5346$ clean / $0.5145$ chaos IoU) outperforms \texttt{cam\_only} ($0.1822$ / $0.1741$), \texttt{lidar\_only} ($0.5294$ / $0.5100$), and \texttt{naive\_concat} ($0.5251$ / $0.5053$). On KITTI Seq.~00 ($\pm 5^\circ / \pm 0.10\text{ m}$), single-model Aegis-BEV v2 reaches $3.6768\text{ cm}$ translation error ($0.6030^\circ$ rot), outperforming CalibNet ($4.34\text{ cm}$)~\cite{iyer2018calibnet} and RegNet ($6.67\text{ cm}$)~\cite{schneider2017regnet}, while trailing 5-model cascade LCCNet ($0.297\text{ cm}$)~\cite{lv2021lccnet}.
+
+\begin{table}[t]
+\centering
+\caption{3-Seed Mean $\pm$ Std on 600 Held-Out SubT-MRS Frames (Zero-Oracle)}
+\label{tab:multiseed}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Regime} & \textbf{Occ IoU} & \textbf{Trav Macro-F1} & \textbf{SE(3) Rot ($^\circ$)} & \textbf{SE(3) Trans (cm)} \\
+\midrule
+\texttt{clean} & $0.5306 \pm 0.0035$ & $0.4983 \pm 0.0093$ & $0.0460 \pm 0.0117$ & $0.1143 \pm 0.0352$ \\
+\texttt{smoke\_lowlight} & $0.5304 \pm 0.0036$ & $0.5016 \pm 0.0115$ & $0.0526 \pm 0.0118$ & $0.1202 \pm 0.0312$ \\
+\texttt{sensor\_dropout} & $0.4868 \pm 0.0044$ & $0.4742 \pm 0.0089$ & $0.0811 \pm 0.0172$ & $0.1577 \pm 0.0395$ \\
+\texttt{mount\_knock} & $0.5308 \pm 0.0034$ & $0.4974 \pm 0.0097$ & $1.8003 \pm 0.1321$ & $5.0322 \pm 0.0910$ \\
+\texttt{full\_chaos} & $0.5104 \pm 0.0036$ & $0.4868 \pm 0.0084$ & $1.4108 \pm 0.0524$ & $3.8276 \pm 0.0324$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\subsection{Tesla T4 TensorRT 10.9 Profiling \& Downstream A* Planning}
+Table~\ref{tab:trt_hw} reports real Tesla T4 (\texttt{sm\_75}) latency across $1{,}800$ held-out frames. On downstream metric BEV A* planning ($4.0\text{ m}$ lookahead, $588$ SubT-MRS frames), an ungated network after a $4^\circ / 8\text{ cm}$ knock drops plan success from $0.1480$ (\texttt{clean\_calibrated}) to $0.1224$, whereas \texttt{ekf\_gated\_after\_5steps} restores plan success to $0.1514$.
 
 \begin{table}[t]
 \centering
@@ -92,13 +133,15 @@ Aegis-BEV INT8 PTQ (\texttt{IPluginV3}) & IMU ($0.47\text{ ms}$) + TRT INT8 ($5.
 }
 \end{table}
 
-\section{Limitations & Conclusion}
-We note two honest limitations: (i) on extreme KITTI $\pm 20^\circ / \pm 1.5\text{ m}$ translation shifts, single-stage networks without multi-model cascades remain bounded ($45.7\text{ cm}$), and (ii) Depth Anything V2 pinhole priors lose leverage in curved fisheye tunnels, requiring our photometric gate fallback. Overall, Aegis-4D demonstrates that pairing fast TensorRT monocular geometry priors with GPU-resident 3DGS pose refinement and observability-gated painting delivers training-free, blackout-safe 3D perception at real-time robotics frame rates.
+\section{Limitations \& Conclusion}
+We highlight three honest limitations: (i) on extreme KITTI $\pm 20^\circ / \pm 1.5\text{ m}$ translation shifts, single-stage networks without multi-model cascades remain bounded ($45.7\text{ cm}$); (ii) Depth Anything V2 pinhole priors lose leverage in curved fisheye tunnels (\texttt{Corridor01}: $5.11^\circ$ vs.\ Pose-Opt $4.60^\circ$), requiring our photometric gate fallback; and (iii) in clean SubT tunnels, \texttt{ekf\_gated} provides modest $+0.0052$ IoU over \texttt{lidar\_only} ($0.5346$ vs.\ $0.5294$), with its primary value lying in blackout safety ($0.0000^\circ$ drift) and knock recovery. Overall, pairing TensorRT 10.9 custom frustum plugins, \texttt{float64} observability-gated Lie-EKF, and zero-shot 3DGS pose refinement delivers blackout-safe multi-sensor perception at real-time robotics frame rates.
 
 \begin{thebibliography}{9}
 \bibitem{kerbl20233dgs} B. Kerbl et al., ``3D Gaussian Splatting for Real-Time Radiance Field Rendering,'' \textit{ACM TOG}, 2023.
 \bibitem{yang2024dav2} L. Yang et al., ``Depth Anything V2,'' \textit{NeurIPS}, 2024.
 \bibitem{zhao2024subtmrs} S. Zhao et al., ``SubT-MRS Dataset: Pushing SLAM Towards All-weather Environments,'' \textit{CVPR}, 2024.
+\bibitem{schneider2017regnet} N. Schneider et al., ``RegNet: Multimodal Sensor Registration Using Deep Neural Networks,'' \textit{IEEE IV}, 2017.
+\bibitem{iyer2018calibnet} G. Iyer et al., ``CalibNet: Geometrically Supervised Extrinsic Calibration Using 3D Spatial Transformer Networks,'' \textit{IEEE/RSJ IROS}, 2018.
 \bibitem{lv2021lccnet} X. Lv et al., ``LCCNet: LiDAR and Camera Self-Calibration Using Cost Volume Network,'' \textit{CVPRW}, 2021.
 \bibitem{tuna2024xicp} T. Tuna et al., ``X-ICP: Localizability-Aware LiDAR Registration for Robust Localization in Extreme Environments,'' \textit{IEEE T-RO}, 2024.
 \bibitem{maggio2026vggtslam2} D. Maggio et al., ``VGGT-SLAM 2.0,'' \textit{RSS}, 2026.
